@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createServer } from "node:http";
+import { availableParallelism } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { FindingsStore } from "../src/store.js";
+import { GIT_ENV, createRepo, git, tempDir } from "./helpers.js";
+
+const CHILD = fileURLToPath(new URL("./crash-child.js", import.meta.url));
+const REPORT = `require("node:fs").writeFileSync(process.argv[2], '<testsuite name="s"><testcase name="ok"/></testsuite>');`;
+
+/** Sonar and GitHub over HTTP, backed by a real bare repository. The first commit fails its gate, later ones pass. */
+async function startServices(t, origin) {
+  const pulls = [];
+  const gated = [];
+  const counts = { created: 0, merged: 0 };
+  const headOf = (pull) => pull.mergedSha ?? git(origin, "rev-parse", pull.branch);
+  const view = (pull) => ({
+    number: pull.number,
+    state: pull.mergedSha ? "closed" : "open",
+    merged: Boolean(pull.mergedSha),
+    mergeable_state: "clean",
+    head: { sha: headOf(pull) }
+  });
+  const gate = (sha) => {
+    if (!gated.includes(sha)) gated.push(sha);
+    return gated.indexOf(sha) === 0 ? "ERROR" : "OK";
+  };
+  const routes = [
+    ["GET", /^\/sonar\/api\/issues\/search$/, (_, query) => {
+      const issues = query.has("pullRequest") ? [] : [{ key: "I1", rule: "r", message: "m", component: "c" }];
+      return { issues, paging: { total: issues.length } };
+    }],
+    ["GET", /^\/sonar\/api\/project_pull_requests\/list$/, () => ({
+      pullRequests: pulls.map((pull) => ({ key: String(pull.number), commit: { sha: headOf(pull) }, status: { qualityGateStatus: gate(headOf(pull)) } }))
+    })],
+    ["GET", /^\/sonar\/api\/qualitygates\/project_status$/, () => ({
+      projectStatus: { conditions: [{ status: "ERROR", metricKey: "new_coverage", comparator: "LT", errorThreshold: "80", actualValue: "10" }] }
+    })],
+    ["GET", /^\/gh\/repos\/o\/r\/pulls$/, (_, query) => pulls.filter(({ branch }) => `o:${branch}` === query.get("head")).map(view)],
+    ["POST", /^\/gh\/repos\/o\/r\/pulls$/, (_, __, body) => {
+      counts.created += 1;
+      pulls.push({ number: pulls.length + 1, branch: body.head });
+      return view(pulls.at(-1));
+    }],
+    ["GET", /^\/gh\/repos\/o\/r\/pulls\/(\d+)$/, ([, number]) => view(pulls[number - 1])],
+    ["PUT", /^\/gh\/repos\/o\/r\/pulls\/(\d+)\/merge$/, ([, number], _, { sha }) => {
+      const pull = pulls[number - 1];
+      assert.equal(sha, headOf(pull));
+      assert.equal(gate(sha), "OK", "merged without a PASS");
+      git(origin, "update-ref", "refs/heads/main", sha);
+      pull.mergedSha = sha;
+      counts.merged += 1;
+      return { merged: true };
+    }]
+  ];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const url = new URL(request.url, "http://x");
+    try {
+      const [, pattern, handle] = routes.find(([method, path]) => method === request.method && path.test(url.pathname));
+      response.end(JSON.stringify(handle(pattern.exec(url.pathname), url.searchParams, body && JSON.parse(body))));
+    } catch (error) {
+      response.writeHead(400).end(error.message);
+    }
+  });
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  t.after(() => server.close());
+  return { counts, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+function runChild(env) {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, [CHILD], { env: { ...process.env, ...GIT_ENV, ...env }, stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.once("close", (code) => done({ code, stderr }));
+  });
+}
+
+/** Kills one crew after its Nth side effect, restarts it, and checks the night still ends correctly. */
+async function crashAndResume(t, killAfter) {
+  const dir = tempDir(t);
+  const { origin, repoPath } = createRepo(dir, { "app.js": "old\n", "report.cjs": REPORT });
+  const { counts, url } = await startServices(t, origin);
+  const env = {
+    NIGHTSHIFT_HOME: dir,
+    TARGET_REPO_PATH: repoPath,
+    TEST_COMMAND: "node report.cjs {report}",
+    SONAR_HOST_URL: `${url}/sonar`,
+    SONAR_TOKEN: "t",
+    SONAR_PROJECT_KEY: "p",
+    SCAN_TARGET_HOST: "",
+    GITHUB_API_URL: `${url}/gh`,
+    GITHUB_TOKEN: "t",
+    GITHUB_REPOSITORY: "o/r",
+    GATE_WAIT_MINUTES: "0.2"
+  };
+  const killed = await runChild({ ...env, KILL_AFTER: String(killAfter) });
+  const marker = join(dir, ".nightshift", "killed-after");
+  const killedAfter = existsSync(marker) ? readFileSync(marker, "utf8") : undefined;
+  // Past the last side effect there is nothing left to kill, so the first run must have succeeded.
+  if (killedAfter === undefined) assert.equal(killed.code, 0, killed.stderr);
+
+  const resumed = await runChild(env);
+  const where = `killed after #${killAfter} ${killedAfter}`;
+  assert.equal(resumed.code, 0, `${where}: ${resumed.stderr}`);
+
+  const store = new FindingsStore(join(dir, ".nightshift", "findings.sqlite"));
+  const findings = store.list();
+  const history = store.transitions(findings[0].id);
+  store.close();
+  assert.equal(findings.length, 1, where);
+  assert.deepEqual(
+    history.map(({ to_status: status, attempt }) => `${status} ${attempt}`),
+    ["new 0", "in_progress 1", "pending_gate 1", "retry 1", "in_progress 2", "pending_gate 2", "done 2"],
+    where
+  );
+  assert.deepEqual(counts, { created: 1, merged: 1 }, where);
+  // Tirion repeats only when the kill came after it ran and before its work was committed.
+  const tirionRuns = readFileSync(join(dir, ".nightshift", "tirion-runs"), "utf8").length;
+  assert.equal(tirionRuns, killedAfter === "tirion" ? 3 : 2, where);
+  const log = readFileSync(join(dir, "runs", `${findings[0].id}.log`), "utf8").trim().split("\n");
+  assert.equal(log.length, history.length, where);
+  assert.deepEqual(readdirSync(join(dir, ".nightshift", "worktrees")), [], where);
+  return killedAfter;
+}
+
+test("killed after any side effect, the crew resumes without losing or repeating work", { timeout: 600_000 }, async (t) => {
+  const covered = new Set();
+  let next = 1;
+  let kills = 0;
+  let finished = false;
+  const worker = async () => {
+    while (!finished) {
+      const killedAfter = await crashAndResume(t, next++);
+      if (killedAfter === undefined) {
+        finished = true;
+      } else {
+        kills += 1;
+        covered.add(killedAfter);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, worker));
+  t.diagnostic(`${kills} kills, after: ${[...covered].join(", ")}`);
+  for (const name of ["addFinding", "finishScan", "transition", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
+    assert.ok(covered.has(name), `never killed after ${name}`);
+  }
+});

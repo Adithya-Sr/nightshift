@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import { runGatekeeper } from "../src/agents/gatekeeper.js";
+import { SonarClient } from "../src/sonar.js";
+import { pendingFinding, tempStore } from "./helpers.js";
+
+const HEAD = "a".repeat(40);
+
+function gatekeeperContext(t, { gate = { result: "WAITING", reason: "r" }, pull = {}, retryLimit = 2 } = {}) {
+  const store = tempStore(t);
+  const { id } = pendingFinding(store, HEAD);
+  const calls = [];
+  const state = { number: 7, state: "open", merged: false, mergeable_state: "clean", head: { sha: HEAD }, ...pull };
+  const github = {
+    findPullRequest: async () => undefined,
+    createPullRequest: async ({ branch }) => {
+      calls.push(`create ${branch}`);
+      return state;
+    },
+    getPullRequest: async () => state,
+    mergePullRequest: async (number, sha) => {
+      calls.push(`merge ${number} ${sha}`);
+      state.merged = true;
+    }
+  };
+  const sonar = { pullRequestGate: async () => gate, gateFailureDetail: async () => "new_coverage: 10" };
+  const ctx = { config: { baseBranch: "main", retryLimit }, store, sonar, github, log: () => {} };
+  return { ctx, store, id, calls };
+}
+
+test("PASS opens the PR, merges the exact commit and finishes", async (t) => {
+  const { ctx, store, id, calls } = gatekeeperContext(t, { gate: { result: "PASS" } });
+  await runGatekeeper(ctx);
+  assert.deepEqual(calls, [`create ${id}`, `merge 7 ${HEAD}`]);
+  assert.equal(store.get(id).status, "done");
+});
+
+test("anything but PASS never merges", async (t) => {
+  const { ctx, store, id, calls } = gatekeeperContext(t);
+  await runGatekeeper(ctx);
+  await runGatekeeper(ctx);
+  assert.deepEqual(calls, [`create ${id}`]);
+  assert.equal(store.get(id).status, "pending_gate");
+  assert.equal(store.getPoll(store.get(id)).last_result, "WAITING");
+});
+
+test("FAIL goes back for a retry with its context, then to a human at the limit", async (t) => {
+  const { ctx, store, id, calls } = gatekeeperContext(t, { gate: { result: "FAIL" } });
+  await runGatekeeper(ctx);
+  const retry = store.get(id);
+  assert.deepEqual([retry.status, retry.failed_gates, retry.failure_context], ["retry", 1, "new_coverage: 10"]);
+  const claimed = store.transition(retry, "in_progress", { patch: { attempt: 2 } });
+  store.transition(claimed, "pending_gate", { patch: { head_sha: HEAD } });
+  await runGatekeeper(ctx);
+  assert.equal(store.get(id).status, "needs_human");
+  assert.equal(store.get(id).failed_gates, 2);
+  assert.deepEqual(calls, [`create ${id}`]);
+});
+
+test("a merge that finished before a crash isn't repeated", async (t) => {
+  const { ctx, store, id, calls } = gatekeeperContext(t, { gate: { result: "PASS" }, pull: { merged: true, state: "closed" } });
+  store.savePoll(store.get(id), "PASS");
+  await runGatekeeper(ctx);
+  assert.equal(calls.some((call) => call.startsWith("merge")), false);
+  assert.equal(store.get(id).status, "done");
+  assert.match(store.transitions(id).at(-1).note, /after the gate passed/);
+});
+
+for (const [name, pull] of [
+  ["someone else's commit", { head: { sha: "c".repeat(40) } }],
+  ["a closed PR", { state: "closed" }],
+  ["merge conflicts", { mergeable_state: "dirty" }]
+]) {
+  test(`${name} goes to a human without a merge`, async (t) => {
+    const { ctx, store, id, calls } = gatekeeperContext(t, { gate: { result: "PASS" }, pull });
+    await runGatekeeper(ctx);
+    assert.equal(store.get(id).status, "needs_human");
+    assert.deepEqual(calls, [`create ${id}`]);
+  });
+}
+
+test("a PR still showing the previous commit is waited for", async (t) => {
+  const { ctx, store, id } = gatekeeperContext(t, { gate: { result: "PASS" }, pull: { head: { sha: "b".repeat(40) } } });
+  await runGatekeeper(ctx);
+  assert.equal(store.get(id).status, "pending_gate");
+});
+
+test("an API error leaves the finding pending and is reported", async (t) => {
+  const { ctx, store, id } = gatekeeperContext(t);
+  ctx.github.getPullRequest = async () => {
+    throw new Error("offline");
+  };
+  assert.deepEqual(await runGatekeeper(ctx), { errors: [`${id}: offline`] });
+  assert.equal(store.get(id).status, "pending_gate");
+});
+
+test("Sonar's gate counts only for the commit that was pushed", async (t) => {
+  let entry;
+  const server = createServer((request, response) => response.end(JSON.stringify({ pullRequests: entry ? [entry] : [] })));
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  t.after(() => server.close());
+  const client = new SonarClient({ url: `http://127.0.0.1:${server.address().port}`, token: "t", projectKey: "p" });
+  const result = async (sha, qualityGateStatus) => {
+    entry = { key: "7", commit: sha && { sha }, status: { qualityGateStatus } };
+    return (await client.pullRequestGate(7, HEAD)).result;
+  };
+  assert.equal(await result(HEAD, "OK"), "PASS");
+  assert.equal(await result(HEAD, "ERROR"), "FAIL");
+  assert.equal(await result(HEAD, "NONE"), "WAITING");
+  assert.equal(await result(HEAD, undefined), "WAITING");
+  assert.equal(await result("c".repeat(40), "OK"), "WAITING");
+  assert.equal(await result(undefined, "OK"), "WAITING");
+  entry = undefined;
+  assert.equal((await client.pullRequestGate(7, HEAD)).result, "WAITING");
+});

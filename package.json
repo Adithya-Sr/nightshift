@@ -1,0 +1,24 @@
+{
+  "name": "nightshift",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A three-agent security and reliability night shift: Scanner, Fixer and Gatekeeper.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node src/cli.js crew",
+    "scanner": "node src/cli.js scanner",
+    "fixer": "node src/cli.js fixer",
+    "gatekeeper": "node src/cli.js gatekeeper",
+    "status": "node src/cli.js status",
+    "requeue": "node src/cli.js requeue",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.5.0",
+    "@future-agi/omega-memory": "1.5.0",
+    "@future-agi/omega-sdk": "1.5.0"
+  }
+}
