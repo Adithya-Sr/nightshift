@@ -8,7 +8,8 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "start": "node src/cli.js crew",
+    "start": "node src/cli.js start",
+    "night": "node src/cli.js night",
     "scanner": "node src/cli.js scanner",
     "fixer": "node src/cli.js fixer",
     "gatekeeper": "node src/cli.js gatekeeper",

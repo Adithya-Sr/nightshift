@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { runScanner } from "../src/agents/scanner.js";
+import { createScanner } from "../src/agents/scanner.js";
 import { loadConfig, parsePorts } from "../src/config.js";
 import { findFlaky } from "../src/flaky.js";
 import { GitRepo } from "../src/git.js";
 import { parseJUnit } from "../src/junit.js";
+import { runAlone } from "../src/omega.js";
 import { diffScan, identify, scanPorts } from "../src/portscan.js";
 import { run } from "../src/proc.js";
 import { createRepo, git, tempDir, tempStore } from "./helpers.js";
@@ -113,9 +114,12 @@ test("a scan stores each kind of finding once and leaves the repository alone", 
   const branches = () => [git(repoPath, "for-each-ref", "refs/heads"), git(repoPath, "ls-remote", "--heads", "origin")];
   const before = branches();
   const baseline = { host: "127.0.0.1", scanned: [port], services: {} };
-  ctx.store.finishScan({ baseline, errors: [] });
+  ctx.store.setScanState("port_baseline", baseline);
 
-  assert.deepEqual(await runScanner(ctx), { created: 3, errors: [] });
+  const { errors, handoff } = await runAlone(createScanner(ctx));
+  assert.deepEqual(errors, []);
+  assert.deepEqual([handoff.toAgentId, { ...handoff.payload }], ["fixer", { findings: 3 }]);
+  assert.equal(ctx.store.list().length, 3);
   const byType = Object.fromEntries(ctx.store.list().map((finding) => [finding.type, finding.detail]));
   assert.equal(byType.cve.issue, "I1");
   assert.equal(byType.flaky_test.name, "sometimes");
@@ -123,8 +127,9 @@ test("a scan stores each kind of finding once and leaves the repository alone", 
   assert.deepEqual(byType.attack_surface, { host: "127.0.0.1", port, change: "opened", service: "ssh (Test_1)" });
 
   // As if the first run had died before saving its baseline.
-  ctx.store.finishScan({ baseline, errors: [] });
-  assert.deepEqual(await runScanner(ctx), { created: 0, errors: [] });
+  ctx.store.setScanState("port_baseline", baseline);
+  assert.deepEqual((await runAlone(createScanner(ctx))).errors, []);
+  assert.equal(ctx.store.list().length, 3);
   assert.deepEqual(ctx.store.getScanState("port_baseline").services[port], { service: "ssh (Test_1)", identified: true });
 
   assert.deepEqual(branches(), before);
@@ -136,8 +141,8 @@ test("one failing source is reported, and the others still run", async (t) => {
   ctx.sonar.openIssues = async () => {
     throw new Error("401");
   };
-  const { created, errors } = await runScanner(ctx);
-  assert.equal(created, 1);
+  const { errors } = await runAlone(createScanner(ctx));
+  assert.deepEqual(ctx.store.list().map(({ type }) => type), ["flaky_test"]);
   assert.deepEqual(errors, ["pull_sonar_issues: 401"]);
   assert.deepEqual(ctx.store.getScanState("last_run").errors, errors);
 });

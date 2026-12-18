@@ -1,23 +1,28 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { runFixer } from "./agents/fixer.js";
-import { runGatekeeper } from "./agents/gatekeeper.js";
-import { runScanner } from "./agents/scanner.js";
+import { SqliteDurableRunStore } from "@future-agi/omega-core";
+import { createFixer } from "./agents/fixer.js";
+import { createGatekeeper } from "./agents/gatekeeper.js";
+import { createScanner } from "./agents/scanner.js";
 import { loadConfig, requireFor } from "./config.js";
-import { runCrew } from "./crew.js";
 import { GitRepo } from "./git.js";
 import { GitHubClient } from "./github.js";
 import { consoleLog, rebuildLifecycleLogs, writeLifecycleLog } from "./log.js";
+import { createNight, describeNights } from "./night.js";
+import { runAlone } from "./omega.js";
 import { killLiveChildren, run, tail } from "./proc.js";
 import { SonarClient } from "./sonar.js";
 import { FindingsStore, acquireCrewLock } from "./store.js";
 import { runTirion } from "./tirion.js";
 
+const CREW = ["scanner", "fixer", "gatekeeper"];
 const COMMANDS = {
-  crew: { needs: ["scanner", "fixer", "gatekeeper"], run: runCrew },
-  scanner: { needs: ["scanner"], run: runScanner },
-  fixer: { needs: ["fixer"], run: runFixer },
-  gatekeeper: { needs: ["gatekeeper"], run: runGatekeeper }
+  start: { needs: CREW, run: (ctx) => createNight(ctx, { watch: true }).watch() },
+  night: { needs: CREW, run: (ctx) => createNight(ctx).runNow() },
+  scanner: { needs: ["scanner"], run: (ctx) => runAlone(createScanner(ctx)) },
+  fixer: { needs: ["fixer"], run: (ctx) => runAlone(createFixer(ctx)) },
+  // Without a wait, it polls each gate once.
+  gatekeeper: { needs: ["gatekeeper"], run: (ctx) => runAlone(createGatekeeper({ ...ctx, config: { ...ctx.config, waitMs: 0 } })) }
 };
 
 function openStore(config) {
@@ -34,13 +39,18 @@ function openStore(config) {
   return store;
 }
 
-function showStatus(store) {
+/** Omega's record of every scheduled run and hand-off. */
+const openRunStore = (config) => SqliteDurableRunStore.open(join(config.dataDir, "omega-runs.sqlite"));
+
+async function showStatus({ config, store, runStore }) {
   const findings = store.list();
-  for (const { id, status, attempt, pr_number: pr } of findings) {
-    console.log(`${status.padEnd(13)} ${id}  attempt ${attempt}${pr === null ? "" : `  PR #${pr}`}`);
+  for (const { id, status, risk, attempt, pr_number: pr } of findings) {
+    console.log(`${status.padEnd(13)} ${id}  risk ${risk ?? "not triaged"}  attempt ${attempt}${pr === null ? "" : `  PR #${pr}`}`);
+    if (status === "needs_human") console.log(`              ${store.transitions(id).at(-1).note.replace(/\s+/g, " ").slice(0, 200)}`);
   }
   const lastRun = store.getScanState("last_run");
   console.log(`${findings.length} finding(s). Last scan: ${lastRun?.at ?? "never"}`);
+  for (const line of await describeNights({ config, store, runStore })) console.log(line);
 }
 
 function requeue(store, id) {
@@ -48,15 +58,17 @@ function requeue(store, id) {
   if (!finding) throw new Error(id ? `There is no finding ${id}` : "Usage: npm run requeue -- <finding-id>");
   // After a person steps in, the finding gets its full number of gate attempts again.
   store.transition(finding, "retry", { patch: { failed_gates: 0, pr_number: null }, note: "requeued by hand" });
-  console.log(`${id} will be picked up by the next Fixer run`);
+  console.log(`${id} will be picked up by the next Fixer run${finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
 }
 
 async function main([command, argument]) {
   const config = loadConfig();
   if (command === "status" || command === "requeue") {
     const store = openStore(config);
-    if (command === "status") showStatus(store);
+    const runStore = await openRunStore(config);
+    if (command === "status") await showStatus({ config, store, runStore });
     else requeue(store, argument);
+    runStore.close();
     store.close();
     return;
   }
@@ -82,16 +94,19 @@ async function main([command, argument]) {
     });
   }
 
+  const runStore = await openRunStore(config);
   const { errors } = await selected.run({
     config,
     store,
+    runStore,
     sonar: new SonarClient(config.sonar),
     github: new GitHubClient(config.github),
     git: new GitRepo(config),
     tirion: (prompt, cwd) => runTirion(config.tirion, prompt, cwd),
     log: consoleLog
   });
-  showStatus(store);
+  await showStatus({ config, store, runStore });
+  runStore.close();
   store.close();
   release();
   if (errors.length > 0) {

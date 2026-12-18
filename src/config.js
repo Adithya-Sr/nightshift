@@ -2,11 +2,15 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
+import { SEVERITIES } from "./risk.js";
 
 export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const DEFAULT_PORTS =
   "1-1024,1433,1521,2375,3000,3306,3389,5000,5432,5672,5900,5984,6379,8000,8080,8443,8888,9000,9200,11211,27017";
+
+const DEFAULT_RISK_PATHS =
+  "auth,login,passw,credential,permission,session,token,secret,security,crypt,cipher,jwt,certificate,config,settings,.env,docker,.yml,.yaml,.tf";
 
 // What each agent can't run without. The Scanner checks its sources itself and reports the ones it skips.
 const REQUIRED = {
@@ -31,6 +35,10 @@ export function loadConfig(env = process.env) {
   if (!["merge", "squash", "rebase"].includes(mergeMethod)) throw new Error("MERGE_METHOD must be merge, squash or rebase");
   const repository = text("GITHUB_REPOSITORY");
   if (repository && !/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("GITHUB_REPOSITORY must look like owner/name");
+  const nightlyAt = text("NIGHTLY_AT", "02:00");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(nightlyAt)) throw new Error("NIGHTLY_AT must be a 24-hour UTC time such as 02:00");
+  const riskSeverity = text("RISK_SEVERITY", "CRITICAL").toUpperCase();
+  if (!SEVERITIES.includes(riskSeverity)) throw new Error(`RISK_SEVERITY must be one of ${SEVERITIES.join(", ")}`);
   const home = resolve(ROOT, text("NIGHTSHIFT_HOME", ROOT));
   const repoPath = text("TARGET_REPO_PATH");
 
@@ -39,9 +47,14 @@ export function loadConfig(env = process.env) {
     runsDir: join(home, "runs"),
     repoPath: repoPath && resolve(ROOT, repoPath),
     baseBranch: text("BASE_BRANCH", "main"),
+    nightlyAt,
     retryLimit,
     pollMs: positive("GATE_POLL_SECONDS", 30) * 1000,
     waitMs: positive("GATE_WAIT_MINUTES", 30) * 60_000,
+    risk: {
+      severity: riskSeverity,
+      paths: text("RISK_PATHS", DEFAULT_RISK_PATHS).toLowerCase().split(",").map((part) => part.trim()).filter(Boolean)
+    },
     sonar: {
       url: text("SONAR_HOST_URL", "https://sonarcloud.io").replace(/\/+$/, ""),
       token: text("SONAR_TOKEN"),

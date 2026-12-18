@@ -2,15 +2,18 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { runFixer } from "../src/agents/fixer.js";
+import { createFixer } from "../src/agents/fixer.js";
 import { loadConfig } from "../src/config.js";
 import { GitRepo } from "../src/git.js";
+import { runAlone } from "../src/omega.js";
 import { childEnv } from "../src/proc.js";
 import { buildPrompt } from "../src/prompts.js";
 import { tirionArgs } from "../src/tirion.js";
 import { GIT_ENV, createRepo, cve, git, tempDir, tempStore } from "./helpers.js";
 
 Object.assign(process.env, GIT_ENV);
+
+const runFixer = (ctx) => runAlone(createFixer(ctx));
 
 function fixerContext(t, tirion) {
   const dir = tempDir(t);
@@ -27,7 +30,7 @@ test("a fix is claimed before Tirion runs, then pushed to a branch named after t
     writeFileSync(join(cwd, "app.js"), "fixed\n");
   });
   const { id } = ctx.store.addFinding(cve);
-  assert.deepEqual(await runFixer(ctx), { errors: [] });
+  assert.deepEqual((await runFixer(ctx)).errors, []);
   assert.deepEqual([during.status, during.attempt], ["in_progress", 1]);
   const finding = ctx.store.get(id);
   assert.equal(finding.status, "pending_gate");
@@ -43,7 +46,7 @@ test("each finding gets its own prompt", async (t) => {
     prompts.push(prompt);
     writeFileSync(join(cwd, "app.js"), prompt);
   });
-  ctx.store.addFinding({ type: "cve", identity: { n: 1 }, detail: { message: "ISSUE-ONE" } });
+  ctx.store.addFinding({ type: "cve", identity: { n: 1 }, detail: { message: "ISSUE-ONE", severity: "MAJOR" } });
   ctx.store.addFinding({ type: "flaky_test", identity: { n: 2 }, detail: { name: "ISSUE-TWO" } });
   await runFixer(ctx);
   assert.equal(prompts.length, 2);
@@ -76,7 +79,7 @@ test("a failed push resumes later without running Tirion again", async (t) => {
   assert.equal((await runFixer(ctx)).errors.length, 1);
   assert.equal(ctx.store.get(id).status, "in_progress");
   ctx.git.push = push;
-  assert.deepEqual(await runFixer(ctx), { errors: [] });
+  assert.deepEqual((await runFixer(ctx)).errors, []);
   assert.deepEqual([ctx.store.get(id).status, ctx.store.get(id).attempt, runs], ["pending_gate", 1, 1]);
 });
 

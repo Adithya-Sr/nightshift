@@ -1,13 +1,21 @@
-import { runAgent } from "../workflow.js";
+import { setTimeout as sleep } from "node:timers/promises";
+import { crewAgent } from "../omega.js";
+import { riskReasons } from "../risk.js";
 
-/** Polls each `pending_gate` finding's PR once. The crew calls it repeatedly until the gates settle. */
-export async function runGatekeeper({ config, store, sonar, github, log }) {
-  const errors = [];
+/**
+ * Polls each `pending_gate` finding's PR until every gate settles, a finding needs the Fixer again, or
+ * nothing has moved for GATE_WAIT_MINUTES. Findings still waiting then are picked up by the next night.
+ */
+export function createGatekeeper({ config, store, sonar, github, log }) {
+  const startedAt = Date.now();
 
-  const needsHuman = (finding, reason) => {
-    store.transition(finding, "needs_human", { note: reason });
+  const needsHuman = (finding, reason, patch = {}) => {
+    store.transition(finding, "needs_human", { patch, note: reason });
     log(`gatekeeper: ${finding.id} needs a human: ${reason}`);
   };
+
+  // Checked again here, so a finding claimed before the rule existed or was tightened isn't merged either.
+  const isHighRisk = (finding) => finding.risk === "high" || riskReasons(finding, config.risk).length > 0;
 
   // Finds or opens the PR and saves its number. A crash between the two is safe: the next poll finds it.
   const ensurePullRequest = async (finding) => {
@@ -18,7 +26,9 @@ export async function runGatekeeper({ config, store, sonar, github, log }) {
         branch: finding.branch,
         base: config.baseBranch,
         title: `Fix ${finding.id}`,
-        body: `Automated fix for night shift finding \`${finding.id}\`. It merges only after the SonarQube Cloud quality gate passes.`
+        body: `Automated fix for night shift finding \`${finding.id}\`. ${
+          isHighRisk(finding) ? "It is high risk, so a person has to review and merge it." : "It merges only after the SonarQube Cloud quality gate passes."
+        }`
       }));
     return store.update(finding.id, { pr_number: pull.number });
   };
@@ -48,6 +58,7 @@ export async function runGatekeeper({ config, store, sonar, github, log }) {
     store.savePoll(finding, gate.result);
     if (gate.result === "PASS") {
       if (pull.mergeable_state === "dirty") return needsHuman(finding, `the gate passed, but ${label} has merge conflicts`);
+      if (isHighRisk(finding)) return needsHuman(finding, `the gate passed, but this is high risk: review and merge ${label} yourself`, { risk: "high" });
       await github.mergePullRequest(pull.number, finding.head_sha);
       store.transition(finding, "done", { note: `gate passed, ${label} merged` });
       log(`gatekeeper: ${finding.id} passed and was merged`);
@@ -65,26 +76,51 @@ export async function runGatekeeper({ config, store, sonar, github, log }) {
     }
   };
 
-  await runAgent({
+  const pollAll = async () => {
+    const errors = [];
+    for (const finding of store.list("pending_gate")) {
+      try {
+        await poll(finding);
+      } catch (error) {
+        // The finding stays pending_gate, and the next poll tries again.
+        errors.push(`${finding.id}: ${error.message}`);
+        log(`gatekeeper: ${finding.id} poll failed: ${error.message}`);
+      }
+    }
+    return errors;
+  };
+
+  const lastProgress = () =>
+    Math.max(startedAt, Date.parse(store.getScanState("last_run")?.at ?? 0), Date.parse(store.lastTransitionAt() ?? 0));
+
+  const toFixer = (errors, findings, reason) => ({ errors, handoff: { agent: "fixer", reason: `${findings} ${reason}`, payload: { findings } } });
+
+  return crewAgent({
     id: "gatekeeper",
     name: "Gatekeeper",
+    instructions: "Merge findings that pass the quality gate. Hand failed ones back to the Fixer, or leave them for a human.",
+    handoffs: ["fixer"],
     steps: [
       {
         id: "poll_pending_gates",
         description: "Check the quality gate of every pending finding, then merge, retry or escalate.",
         run: async () => {
-          for (const finding of store.list("pending_gate")) {
-            try {
-              await poll(finding);
-            } catch (error) {
-              // The finding stays pending_gate, and the next poll tries again.
-              errors.push(`${finding.id}: ${error.message}`);
-              log(`gatekeeper: ${finding.id} poll failed: ${error.message}`);
+          for (;;) {
+            const errors = await pollAll();
+            const toRetry = store.list("new", "retry").length;
+            if (toRetry > 0) return toFixer(errors, toRetry, "finding(s) need another fix");
+            const open = store.list("in_progress", "pending_gate");
+            if (open.length === 0) return { errors };
+            if (Date.now() - lastProgress() >= config.waitMs) {
+              log(`gatekeeper: stopping with ${open.length} finding(s) still open; the next night resumes them`);
+              return { errors };
             }
+            await sleep(config.pollMs);
+            const interrupted = store.list("in_progress").length;
+            if (interrupted > 0) return toFixer(errors, interrupted, "interrupted fix(es) to resume");
           }
         }
       }
     ]
   });
-  return { errors };
 }

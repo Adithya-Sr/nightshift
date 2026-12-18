@@ -22,7 +22,7 @@ test("a finding starts as new with the requested fields", (t) => {
   assert.equal(finding.type, "cve");
   assert.equal(finding.status, "new");
   assert.equal(finding.detected_at, "2026-01-02T03:04:05.000Z");
-  assert.deepEqual(finding.detail, { message: "SQL injection" });
+  assert.deepEqual(finding.detail, cve.detail);
 });
 
 test("a disallowed or stale transition changes nothing", (t) => {

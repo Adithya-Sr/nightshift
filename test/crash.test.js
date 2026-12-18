@@ -6,6 +6,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { SqliteDurableRunStore } from "@future-agi/omega-core";
 import { FindingsStore } from "../src/store.js";
 import { GIT_ENV, createRepo, git, tempDir } from "./helpers.js";
 
@@ -31,7 +32,7 @@ async function startServices(t, origin) {
   };
   const routes = [
     ["GET", /^\/sonar\/api\/issues\/search$/, (_, query) => {
-      const issues = query.has("pullRequest") ? [] : [{ key: "I1", rule: "r", message: "m", component: "c" }];
+      const issues = query.has("pullRequest") ? [] : [{ key: "I1", rule: "r", severity: "MAJOR", message: "m", component: "c" }];
       return { issues, paging: { total: issues.length } };
     }],
     ["GET", /^\/sonar\/api\/project_pull_requests\/list$/, () => ({
@@ -127,28 +128,46 @@ async function crashAndResume(t, killAfter) {
   const log = readFileSync(join(dir, "runs", `${findings[0].id}.log`), "utf8").trim().split("\n");
   assert.equal(log.length, history.length, where);
   assert.deepEqual(readdirSync(join(dir, ".nightshift", "worktrees")), [], where);
+
+  // However it was cut off, the interrupted night is one unbroken chain with no agent run twice.
+  const runStore = await SqliteDurableRunStore.open(join(dir, ".nightshift", "omega-runs.sqlite"));
+  const runs = await runStore.list();
+  runStore.close();
+  assert.deepEqual(
+    runs.filter(({ metadata }) => metadata.night === runs[0].metadata.night).map(({ agent, status }) => `${agent.id} ${status}`),
+    ["scanner", "fixer", "gatekeeper", "fixer", "gatekeeper"].map((id) => `${id} succeeded`),
+    where
+  );
   return killedAfter;
 }
 
-test("killed after any side effect, the crew resumes without losing or repeating work", { timeout: 600_000 }, async (t) => {
+test("killed after any side effect, the crew resumes without losing or repeating work", { timeout: 1_800_000 }, async (t) => {
   const covered = new Set();
   let next = 1;
   let kills = 0;
   let finished = false;
+  const failures = [];
   const worker = async () => {
     while (!finished) {
-      const killedAfter = await crashAndResume(t, next++);
-      if (killedAfter === undefined) {
+      try {
+        const killedAfter = await crashAndResume(t, next++);
+        if (killedAfter === undefined) {
+          finished = true;
+        } else {
+          kills += 1;
+          covered.add(killedAfter);
+        }
+      } catch (error) {
+        // Let the other workers finish first: one still running after the test ends would never be cleaned up.
         finished = true;
-      } else {
-        kills += 1;
-        covered.add(killedAfter);
+        failures.push(error);
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, worker));
+  if (failures.length > 0) throw failures[0];
   t.diagnostic(`${kills} kills, after: ${[...covered].join(", ")}`);
-  for (const name of ["addFinding", "finishScan", "transition", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
+  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "finishScan", "transition", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
     assert.ok(covered.has(name), `never killed after ${name}`);
   }
 });

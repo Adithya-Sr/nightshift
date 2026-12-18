@@ -2,15 +2,18 @@
 // Only Tirion is replaced. Sonar and GitHub are the real clients, talking to the test's server.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SqliteDurableRunStore } from "@future-agi/omega-core";
 import { loadConfig } from "../src/config.js";
-import { runCrew } from "../src/crew.js";
 import { GitRepo } from "../src/git.js";
 import { GitHubClient } from "../src/github.js";
 import { rebuildLifecycleLogs, writeLifecycleLog } from "../src/log.js";
+import { createNight } from "../src/night.js";
 import { SonarClient } from "../src/sonar.js";
 import { FindingsStore, acquireCrewLock } from "../src/store.js";
 
-const config = { ...loadConfig(), pollMs: 20 };
+const loaded = loadConfig();
+// One test run instead of five: flaky test detection has its own tests, and this crew starts over a hundred times.
+const config = { ...loaded, pollMs: 20, tests: { ...loaded.tests, runs: 1 } };
 const killAfter = Number(process.env.KILL_AFTER);
 let count = 0;
 
@@ -21,10 +24,11 @@ function effect(name) {
   process.kill(process.pid, "SIGKILL");
 }
 
-function killable(target, names) {
-  for (const name of names) {
-    const original = target[name].bind(target);
-    target[name] = (...args) => {
+function killable(target, methods, prefix = "") {
+  for (const method of methods) {
+    const name = prefix + method;
+    const original = target[method].bind(target);
+    target[method] = (...args) => {
       const result = original(...args);
       if (!(result instanceof Promise)) {
         effect(name);
@@ -53,13 +57,15 @@ const fake = {
 };
 killable(fake, ["tirion"]);
 
-const { errors } = await runCrew({
+const runStore = await SqliteDurableRunStore.open(join(config.dataDir, "omega-runs.sqlite"));
+const { errors } = await createNight({
   config,
+  runStore: killable(runStore, ["createIfAbsent", "claim", "checkpoint", "update", "recoverStale"], "omega."),
   store: killable(store, ["addFinding", "transition", "update", "savePoll", "finishScan"]),
   git: killable(new GitRepo(config), ["startAttempt", "addWorktree", "commitFix", "push", "removeWorktree"]),
   github: killable(new GitHubClient(config.github), ["createPullRequest", "mergePullRequest"]),
   sonar: new SonarClient(config.sonar),
   tirion: (...args) => fake.tirion(...args),
   log: () => {}
-});
+}).runNow();
 if (errors.length > 0) throw new Error(errors.join("\n"));
