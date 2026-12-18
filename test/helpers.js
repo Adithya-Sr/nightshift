@@ -48,7 +48,7 @@ export function createRepo(dir, files) {
   return { origin, repoPath };
 }
 
-export const cve = { type: "cve", identity: { issue: "A1" }, detail: { message: "SQL injection" } };
+export const cve = { type: "cve", identity: { issue: "A1" }, detail: { message: "SQL injection", severity: "MAJOR" } };
 
 /** Puts a finding in pending_gate, as the Fixer would leave it. */
 export function pendingFinding(store, headSha = "a".repeat(40)) {

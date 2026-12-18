@@ -7,8 +7,8 @@ export const FINDING_TYPES = ["cve", "flaky_test", "attack_surface"];
 
 // Every status change the crew may make. Anything else is a bug and throws.
 const ALLOWED = {
-  new: ["in_progress"],
-  retry: ["in_progress"],
+  new: ["in_progress", "needs_human"],
+  retry: ["in_progress", "needs_human"],
   in_progress: ["pending_gate", "failed"],
   pending_gate: ["done", "retry", "needs_human"],
   failed: ["retry"],
@@ -16,7 +16,7 @@ const ALLOWED = {
   done: []
 };
 
-const PATCHABLE = ["attempt", "failed_gates", "failure_context", "branch", "base_sha", "head_sha", "pr_number"];
+const PATCHABLE = ["risk", "attempt", "failed_gates", "failure_context", "branch", "base_sha", "head_sha", "pr_number"];
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS findings (
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS findings (
   detail TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN
     ('new', 'in_progress', 'pending_gate', 'retry', 'failed', 'done', 'needs_human')),
+  risk TEXT CHECK (risk IN ('low', 'high')), -- NULL until triage
   attempt INTEGER NOT NULL DEFAULT 0,
   failed_gates INTEGER NOT NULL DEFAULT 0,
   failure_context TEXT,
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS scan_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-`;
+`; // scan_state holds port_baseline, last_run, scan_draft and schedule, each as JSON.
 
 /** JSON with sorted keys, so equal content always hashes the same. */
 function canonical(value) {
@@ -88,6 +89,11 @@ export class FindingsStore {
     // FULL makes each commit reach the disk before the call returns.
     this.#db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
     this.#db.exec(SCHEMA);
+    // Stores created before triage existed don't have the risk column yet.
+    this.#transaction(() => {
+      const columns = this.#db.prepare("SELECT name FROM pragma_table_info('findings')").all();
+      if (!columns.some(({ name }) => name === "risk")) this.#db.exec("ALTER TABLE findings ADD COLUMN risk TEXT CHECK (risk IN ('low', 'high'))");
+    });
   }
 
   close() {
@@ -209,8 +215,8 @@ export class FindingsStore {
     return this.#db.prepare("SELECT * FROM transitions WHERE finding_id = ? ORDER BY seq").all(id);
   }
 
-  lastTransitionSeq() {
-    return this.#db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM transitions").get().seq;
+  lastTransitionAt() {
+    return this.#db.prepare("SELECT at FROM transitions ORDER BY seq DESC LIMIT 1").get()?.at;
   }
 
   getScanState(key) {
@@ -218,13 +224,37 @@ export class FindingsStore {
     return row === undefined ? undefined : JSON.parse(row.value);
   }
 
-  /** The Scanner's last step: the baseline (when there is a new one) and last-run record commit together. */
-  finishScan({ baseline, errors }) {
-    const save = this.#db.prepare("INSERT INTO scan_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+  setScanState(key, value) {
+    this.#db
+      .prepare("INSERT INTO scan_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+      .run(key, JSON.stringify(value));
+  }
+
+  startScan() {
+    this.setScanState("scan_draft", { errors: [] });
+  }
+
+  /** Keeps a scan's new baseline or an error until finishScan. A repeated step doesn't add its error twice. */
+  stageScan({ baseline, error }) {
+    const draft = this.getScanState("scan_draft");
+    if (baseline !== undefined) draft.baseline = baseline;
+    if (error !== undefined && !draft.errors.includes(error)) draft.errors.push(error);
+    this.setScanState("scan_draft", draft);
+  }
+
+  /**
+   * The Scanner's last step: the baseline (when there is a new one) and last-run record commit together.
+   * Returns the scan's errors. Repeating it after a crash changes nothing.
+   */
+  finishScan() {
+    const draft = this.getScanState("scan_draft");
+    if (draft === undefined) return this.getScanState("last_run").errors;
     this.#transaction(() => {
-      if (baseline !== undefined) save.run("port_baseline", JSON.stringify(baseline));
-      save.run("last_run", JSON.stringify({ at: this.#clock(), errors }));
+      if (draft.baseline !== undefined) this.setScanState("port_baseline", draft.baseline);
+      this.setScanState("last_run", { at: this.#clock(), errors: draft.errors });
+      this.#db.prepare("DELETE FROM scan_state WHERE key = 'scan_draft'").run();
     });
+    return draft.errors;
   }
 }
 

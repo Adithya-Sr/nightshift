@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { runGatekeeper } from "../src/agents/gatekeeper.js";
+import { createGatekeeper } from "../src/agents/gatekeeper.js";
+import { runAlone } from "../src/omega.js";
 import { SonarClient } from "../src/sonar.js";
 import { pendingFinding, tempStore } from "./helpers.js";
 
 const HEAD = "a".repeat(40);
+const runGatekeeper = (ctx) => runAlone(createGatekeeper(ctx));
 
-function gatekeeperContext(t, { gate = { result: "WAITING", reason: "r" }, pull = {}, retryLimit = 2 } = {}) {
+function gatekeeperContext(t, { gate = { result: "WAITING", reason: "r" }, pull = {}, retryLimit = 2, risk = { severity: "CRITICAL", paths: [] } } = {}) {
   const store = tempStore(t);
   const { id } = pendingFinding(store, HEAD);
   const calls = [];
@@ -25,7 +27,7 @@ function gatekeeperContext(t, { gate = { result: "WAITING", reason: "r" }, pull 
     }
   };
   const sonar = { pullRequestGate: async () => gate, gateFailureDetail: async () => "new_coverage: 10" };
-  const ctx = { config: { baseBranch: "main", retryLimit }, store, sonar, github, log: () => {} };
+  const ctx = { config: { baseBranch: "main", retryLimit, waitMs: 0, risk }, store, sonar, github, log: () => {} };
   return { ctx, store, id, calls };
 }
 
@@ -34,6 +36,18 @@ test("PASS opens the PR, merges the exact commit and finishes", async (t) => {
   await runGatekeeper(ctx);
   assert.deepEqual(calls, [`create ${id}`, `merge 7 ${HEAD}`]);
   assert.equal(store.get(id).status, "done");
+});
+
+test("PASS doesn't merge a finding marked high risk, or one the current rule calls high risk", async (t) => {
+  const marked = gatekeeperContext(t, { gate: { result: "PASS" } });
+  marked.store.update(marked.id, { risk: "high" });
+  const tightened = gatekeeperContext(t, { gate: { result: "PASS" }, risk: { severity: "MAJOR", paths: [] } });
+  for (const { ctx, store, id, calls } of [marked, tightened]) {
+    await runGatekeeper(ctx);
+    assert.deepEqual(calls, [`create ${id}`]);
+    assert.deepEqual([store.get(id).status, store.get(id).risk], ["needs_human", "high"]);
+    assert.match(store.transitions(id).at(-1).note, /gate passed, but this is high risk/);
+  }
 });
 
 test("anything but PASS never merges", async (t) => {
@@ -91,7 +105,7 @@ test("an API error leaves the finding pending and is reported", async (t) => {
   ctx.github.getPullRequest = async () => {
     throw new Error("offline");
   };
-  assert.deepEqual(await runGatekeeper(ctx), { errors: [`${id}: offline`] });
+  assert.deepEqual((await runGatekeeper(ctx)).errors, [`${id}: offline`]);
   assert.equal(store.get(id).status, "pending_gate");
 });
 
