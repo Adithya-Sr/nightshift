@@ -2,6 +2,7 @@ import { setUpWorktree } from "../flaky.js";
 import { crewAgent } from "../omega.js";
 import { buildPrompt } from "../prompts.js";
 import { riskReasons } from "../risk.js";
+import { noChangesReason } from "../tirion.js";
 
 /** The fix itself didn't work, as opposed to git or the network being unavailable. */
 class FixFailed extends Error {}
@@ -39,11 +40,11 @@ export function createFixer({ config, store, git, tirion, log }) {
       dir = await git.addWorktree(finding.id, baseSha);
       await setUpWorktree(git, dir, config.tests).catch(asFixFailure);
       log(`fixer: ${finding.id} attempt ${finding.attempt}, running Tirion`);
-      await tirion(buildPrompt(finding), dir).catch(asFixFailure);
+      const outcome = await tirion(buildPrompt(finding), dir).catch(asFixFailure);
       // The message names no vulnerability, because the branch may be public before the fix is merged.
       const message = `Fix ${finding.id}\n\nNightshift-Attempt: ${finding.attempt}`;
       const sha = await git.commitFix(dir, finding.branch, baseSha, message).catch(asFixFailure);
-      if (sha === undefined) throw new FixFailed("Tirion finished without changing any files");
+      if (sha === undefined) throw new FixFailed(noChangesReason(outcome));
       await submitForGate(finding, sha, "fix committed and pushed");
     } finally {
       if (dir !== undefined) await git.removeWorktree(dir);

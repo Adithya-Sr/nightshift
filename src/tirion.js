@@ -1,5 +1,9 @@
 import { run, tail } from "./proc.js";
 
+/** How a failed fix's note starts when Tirion was refused an edit, and the note when it changed nothing. */
+export const EDITS_BLOCKED = "Tirion wasn't allowed to edit files";
+export const NO_CHANGES = "Tirion finished without changing any files";
+
 export function tirionArgs({ access, allowNetwork, timeoutSeconds }, prompt) {
   return [
     "--timeout",
@@ -36,9 +40,20 @@ export function reviewArgs({ timeoutSeconds }, prompt) {
   ];
 }
 
-/** Runs one headless Tirion turn in `cwd`. Throws unless it exits 0. */
+/**
+ * Runs one headless Tirion turn in `cwd`. Throws unless it exits 0. Returns its answer, and whether it was refused
+ * an edit: with nobody to ask, Tirion refuses, carries on and still exits 0.
+ */
 export async function runTirion(config, prompt, cwd) {
-  await execute(config, tirionArgs(config, prompt), cwd);
+  const { stdout, stderr } = await execute(config, tirionArgs(config, prompt), cwd);
+  return { answer: stdout.trim(), editsBlocked: wasEditRefused(stderr) };
+}
+
+export const wasEditRefused = (stderr) => /^tool: .*, denied: .*capability=edit\b/m.test(stderr);
+
+/** Why a fix that changed nothing failed, in Tirion's own words where it gave any. */
+export function noChangesReason({ answer, editsBlocked } = {}) {
+  return `${editsBlocked ? EDITS_BLOCKED : NO_CHANGES}${answer ? `. It said: ${answer.slice(0, 2000)}` : ""}`;
 }
 
 /**

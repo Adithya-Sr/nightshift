@@ -19,32 +19,39 @@ const CHECKS = [
  */
 export function writeMainReport({ config, store }) {
   if (store.getScanState("last_run") === undefined) return;
-  const open = [];
-  const closed = [];
-  for (const finding of store.listWithDocs()) {
-    const problem = { ...(finding.doc ?? describe(finding)), id: finding.id };
-    const { status, present, pr_number: pr } = finding;
-    const stillFound = present === 1 && finding.checked_at > finding.updated_at;
-    if (status === "done" && !stillFound) closed.push({ ...problem, status: `Fixed, PR #${pr} merged` });
-    else if (present === 0 && !["in_progress", "pending_gate"].includes(status)) closed.push({ ...problem, status: "No longer found" });
-    else open.push({ ...problem, status: statusText(finding, store) });
-  }
-  const checks = CHECKS.map(([id, name]) => ({ name, ...(store.getScanState(`check_${id}`) ?? { complete: false, note: "hasn't run yet." }) }));
   mkdirSync(config.reportsDir, { recursive: true });
   const report = renderMainReport({
     repository: config.github.repository || config.repoPath || config.sonar.projectKey,
     branch: config.baseBranch,
     scannedAt: store.getScanState("last_run").at,
     at: new Date().toISOString(),
-    checks,
-    open,
-    closed
+    checks: readChecks(store),
+    ...collectProblems(store)
   });
   replaceFile(join(config.reportsDir, "main.md"), report);
 }
 
-function statusText({ id, status, pr_number: pr }, store) {
-  const note = () => store.transitions(id).at(-1).note ?? "no reason recorded";
+/** How far each check of the base branch got, as { name, complete, skipped, note }. */
+export const readChecks = (store) =>
+  CHECKS.map(([id, name]) => ({ name, ...(store.getScanState(`check_${id}`) ?? { complete: false, note: "hasn't run yet." }) }));
+
+/** Every finding as a problem to show, with its `finding`, a `status` in words and the `note` of its last change. */
+export function collectProblems(store) {
+  const open = [];
+  const closed = [];
+  for (const finding of store.listWithDocs()) {
+    const note = store.transitions(finding.id).at(-1).note ?? "no reason recorded";
+    const problem = { ...(finding.doc ?? describe(finding)), id: finding.id, finding, note };
+    const { status, present, pr_number: pr } = finding;
+    const stillFound = present === 1 && finding.checked_at > finding.updated_at;
+    if (status === "done" && !stillFound) closed.push({ ...problem, status: `Fixed, PR #${pr} merged` });
+    else if (present === 0 && !["in_progress", "pending_gate"].includes(status)) closed.push({ ...problem, status: "No longer found" });
+    else open.push({ ...problem, status: statusText(finding, note) });
+  }
+  return { open, closed };
+}
+
+function statusText({ status, pr_number: pr }, note) {
   const inPr = pr === null ? "" : ` in PR #${pr}`;
   switch (status) {
     case "new":
@@ -56,9 +63,9 @@ function statusText({ id, status, pr_number: pr }, store) {
     case "pending_gate":
       return `Fixed${inPr || " on a branch"}, waiting for the quality gate`;
     case "failed":
-      return `The fix failed: ${note()}`;
+      return `The fix failed: ${note}`;
     case "needs_human":
-      return `Needs you${inPr}: ${note()}`;
+      return `Needs you${inPr}: ${note}`;
     default:
       return `A fix was merged${inPr}, but the latest scan still finds it`;
   }

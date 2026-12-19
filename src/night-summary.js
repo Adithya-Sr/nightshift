@@ -1,0 +1,112 @@
+import { byImportance, cell, count, line, place, whatWasChecked } from "./markdown.js";
+import { EDITS_BLOCKED, NO_CHANGES } from "./tirion.js";
+
+const MAX_REASON = 300;
+
+const short = (text) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return line(flat.length > MAX_REASON ? `${flat.slice(0, MAX_REASON)}...` : flat);
+};
+const requeueCommand = (problems) => `\`\`\`powershell\nnpm run requeue -- ${problems.map(({ id }) => id).join(" ")}\nnpm run night\n\`\`\``;
+const item = (problem, reason) => `- [ ] ${line(problem.title).replace(/\.$/, "")}, ${place(problem)} (\`${problem.id}\`)${reason ? `: ${short(reason)}` : ""}`;
+const list = (problems, reasonOf = () => undefined) => problems.map((problem) => item(problem, reasonOf(problem))).join("\n");
+
+/** What a person has to do, most useful first, as [title, ...markdown]. Problems with one cause are one task. */
+function buildTasks({ open, errors, running }) {
+  const having = (...statuses) => byImportance(open.filter(({ finding }) => statuses.includes(finding.status)));
+  const reason = ({ note }) => note.replace(/^triage: high risk, /, "");
+  const tasks = [];
+  const add = (problems, title, ...body) => {
+    if (problems.length > 0) tasks.push([title(problems.length), ...body]);
+  };
+
+  add(errors, (n) => `Fix ${count(n, "error")} that stopped part of the work`, errors.map((error) => `- [ ] ${short(error)}`).join("\n"), "Then run `npm run night` again.");
+
+  const failed = having("failed");
+  // Nights before the crew saved Tirion's explanation left only NO_CHANGES behind.
+  const isBlocked = ({ note }) => note.startsWith(EDITS_BLOCKED) || note === NO_CHANGES;
+  const blocked = failed.filter(isBlocked);
+  const certain = blocked.some(({ note }) => note.startsWith(EDITS_BLOCKED));
+  add(
+    blocked,
+    (n) => `Let Tirion edit files, then retry ${count(n, "fix", "fixes")}`,
+    certain
+      ? "Tirion wasn't allowed to change files without a person approving it, so these fixes failed."
+      : "Tirion changed nothing and the reason wasn't saved. The usual cause is that it may not change files without a person approving it.",
+    "Set `TIRION_ACCESS=workspace` in `.env`, then send them back to the Fixer:",
+    requeueCommand(blocked),
+    list(blocked)
+  );
+  const otherFailed = failed.filter((problem) => !isBlocked(problem));
+  add(otherFailed, (n) => `Look at ${count(n, "failed fix", "failed fixes")}`, list(otherFailed, reason), "Fix them yourself, or retry after removing the cause:", requeueCommand(otherFailed));
+
+  const human = having("needs_human");
+  const withPr = human.filter(({ finding }) => finding.pr_number !== null);
+  add(withPr, (n) => `Review ${count(n, "pull request")}`, withPr.map((p) => `- [ ] PR #${p.finding.pr_number}: ${line(p.title)} (\`${p.id}\`): ${short(reason(p))}`).join("\n"));
+  const risky = human.filter(({ finding }) => finding.pr_number === null);
+  add(
+    risky,
+    (n) => `Decide on ${count(n, "risky problem")}`,
+    "The crew doesn't fix these by itself. `reports/main.md` explains each one. Fix it yourself, or have Tirion prepare a pull request for you to review: `npm run requeue -- <id>`, then `npm run night`.",
+    list(risky, reason)
+  );
+
+  const undone = having("done");
+  add(undone, (n) => `Check ${count(n, "merged fix", "merged fixes")} that didn't work`, "The latest scan still finds these.", list(undone));
+  if (!running) {
+    const pending = having("pending_gate");
+    add(pending, (n) => `Check why ${count(n, "fix", "fixes")} got no quality gate result`, "The next night keeps waiting for them. If that doesn't help, check that SonarQube Cloud analyses the pull request.", list(pending));
+    const unfinished = having("new", "retry", "in_progress");
+    add(unfinished, (n) => `Run \`npm run night\` to continue with ${count(n, "problem")}`, list(unfinished));
+  }
+  return tasks;
+}
+
+/** What happened to each finding during the night, in the order the findings were first touched. */
+function changesTable(transitions, problems) {
+  const byFinding = Map.groupBy(transitions, ({ finding_id: id }) => id);
+  const rows = [...byFinding].map(([id, steps]) => {
+    const problem = problems.find((item) => item.id === id);
+    const path = [steps[0].from_status, ...steps.map(({ to_status: to }) => to)].filter(Boolean).join(" → ");
+    return `| \`${id}\` | ${line(problem.title)} | ${cell(problem)} | ${path} | ${short(steps.at(-1).note ?? "")} |`;
+  });
+  return ["| Finding | Problem | Where | What happened | Last note |", "|---|---|---|---|---|", ...rows].join("\n");
+}
+
+/**
+ * runs/<night>/summary.md. "What happened" covers only this night's `transitions`. "What to do" covers everything
+ * that is open now, because a problem left from an earlier night still needs someone.
+ */
+export function renderNightSummary({ night, running, startedAt, at, agents, transitions, open, closed, errors, checks }) {
+  const reached = (status) => new Set(transitions.filter(({ to_status: to }) => to === status).map(({ finding_id: id }) => id)).size;
+  const failedAgent = !running && agents.at(-1)?.endsWith(" failed");
+  const state = running ? "Not finished" : failedAgent ? "Stopped, because an agent failed" : "Finished";
+  const tasks = buildTasks({ open, errors, running });
+
+  const parts = [
+    `# Summary of ${night}`,
+    [`- **Status:** ${state}`, `- **Started:** ${startedAt}`, `- **${running ? "Updated" : "Ended"}:** ${at}`, `- **Agents:** ${agents.join(" → ")}`].join("\n")
+  ];
+  if (running) parts.push("> This night is still running, or it was interrupted. If the crew isn't running, `npm run night` continues it.");
+
+  parts.push(
+    "## Result",
+    [
+      "| This night | Problems |",
+      "|---|---|",
+      `| Newly found | ${reached("new")} |`,
+      `| Fixed and merged | ${reached("done")} |`,
+      `| Fix failed | ${reached("failed")} |`,
+      `| Sent to you | ${reached("needs_human")} |`,
+      `| **Open now, from all nights** | **${open.length}** |`
+    ].join("\n"),
+    "## What to do"
+  );
+  if (tasks.length === 0) parts.push(running ? "Nothing so far." : "Nothing. No problem needs you.");
+  for (const [index, [title, ...body]] of tasks.entries()) parts.push(`### ${index + 1}. ${title}`, ...body);
+
+  parts.push("## What happened", transitions.length === 0 ? "No finding changed." : changesTable(transitions, [...open, ...closed]));
+  parts.push(...whatWasChecked(checks));
+  parts.push("## Logs", "- [run.log](run.log): everything the crew printed\n- [findings](findings): the changes to each finding this night");
+  return `${parts.join("\n\n")}\n`;
+}

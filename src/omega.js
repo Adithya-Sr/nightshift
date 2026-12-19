@@ -64,6 +64,12 @@ export function createRuntime(agents) {
 /** The problems that an agent's steps reported without failing the run. */
 export const reportedErrors = (output) => (output?.toolResults ?? []).flatMap(({ content }) => content?.errors ?? []);
 
+/** The problems left after some runs. A later run of the same agent retries what the earlier one couldn't do, so only its last one counts. */
+export function remainingErrors(runs) {
+  const lastRuns = new Map(runs.map((run) => [run.agent.id, run]));
+  return [...lastRuns.values()].flatMap((run) => (run.status === "failed" ? [`${run.agent.id}: ${run.error}`] : reportedErrors(run.output)));
+}
+
 /** Runs one agent by itself. A hand-off it asks for is returned, not followed. */
 export async function runAlone(item) {
   const output = await createRuntime([item]).run(item.spec, { input: `Run ${item.spec.name} once.` });

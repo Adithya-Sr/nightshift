@@ -61,7 +61,7 @@ const rank = ({ kind, severity }) => KINDS.indexOf(kind) * 10 - SEVERITIES.index
 const code = (text) => `\`${text.replace(/`|\s+/g, " ").trim()}\``;
 const place = ({ where, file, line: number }) => (where ? code(where) : file ? code(`${file}${number ? `:${number}` : ""}`) : "the whole project");
 const cell = (problem) => place(problem).replaceAll("|", "\\|");
-const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
+const count = (number, noun, plural = `${noun}s`) => `${number} ${number === 1 ? noun : plural}`;
 const byImportance = (problems) => [...problems].sort((a, b) => rank(a) - rank(b));
 
 /** "3 problems found: vulnerability 1, bug 2." */
@@ -174,4 +174,4 @@ export function renderReport({ pull, repository, summary, checks, problems, at }
   return `${parts.join("\n\n")}\n`;
 }
 
-export { prose };
+export { byImportance, cell, count, line, place, prose, whatWasChecked };
