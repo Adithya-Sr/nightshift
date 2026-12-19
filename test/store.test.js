@@ -50,9 +50,11 @@ test("a damaged lifecycle log is rebuilt from the store", (t) => {
   const store = tempStore(t);
   const dir = tempDir(t);
   const { id } = pendingFinding(store);
-  writeFileSync(join(dir, `${id}.log`), "2026-01-01 half a li");
   rebuildLifecycleLogs(dir, store);
-  const lines = readFileSync(join(dir, `${id}.log`), "utf8").trim().split("\n");
+  const file = join(dir, "history", `${id}.log`);
+  writeFileSync(file, "2026-01-01 half a li");
+  rebuildLifecycleLogs(dir, store);
+  const lines = readFileSync(file, "utf8").trim().split("\n");
   assert.equal(lines.length, 3);
   assert.match(lines[2], /^\d{4}-\S+ \S+ in_progress -> pending_gate attempt=1$/);
 });

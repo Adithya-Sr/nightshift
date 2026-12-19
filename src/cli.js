@@ -36,7 +36,7 @@ function openStore(config) {
         writeLifecycleLog(config.runsDir, store, id);
       } catch (error) {
         // The transition is already stored. The next start rebuilds this file from it.
-        consoleLog(`log: couldn't write runs/${id}.log: ${error.message}`);
+        consoleLog(`log: couldn't write runs/history/${id}.log: ${error.message}`);
       }
     }
   });
@@ -57,28 +57,36 @@ async function showStatus({ config, store, runStore }) {
   for (const line of await describeNights({ config, store, runStore })) console.log(line);
 }
 
-function requeue(store, id) {
-  const finding = id && store.get(id);
-  if (!finding) throw new Error(id ? `There is no finding ${id}` : "Usage: npm run requeue -- <finding-id>");
-  // After a person steps in, the finding gets its full number of gate attempts again.
-  store.transition(finding, "retry", { patch: { failed_gates: 0, pr_number: null }, note: "requeued by hand" });
-  console.log(`${id} will be picked up by the next Fixer run${finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
+function requeue(store, ids) {
+  if (ids.length === 0) throw new Error("Usage: npm run requeue -- <finding-id> [<finding-id> ...]");
+  // All are checked first, so a typo doesn't leave only some of them requeued.
+  const findings = [...new Set(ids)].map((id) => {
+    const finding = store.get(id);
+    if (!finding) throw new Error(`There is no finding ${id}`);
+    if (!["failed", "needs_human"].includes(finding.status)) throw new Error(`${id} is ${finding.status}. Only failed and needs_human findings can be requeued.`);
+    return finding;
+  });
+  for (const finding of findings) {
+    // After a person steps in, the finding gets its full number of gate attempts again.
+    store.transition(finding, "retry", { patch: { failed_gates: 0, pr_number: null }, note: "requeued by hand" });
+    console.log(`${finding.id} will be picked up by the next Fixer run${finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
+  }
 }
 
-async function main([command, argument]) {
+async function main([command, ...args]) {
   const config = loadConfig();
   if (command === "status" || command === "requeue") {
     const store = openStore(config);
     const runStore = await openRunStore(config);
     if (command === "status") await showStatus({ config, store, runStore });
-    else requeue(store, argument);
+    else requeue(store, args);
     runStore.close();
     store.close();
     return;
   }
 
   const selected = Object.hasOwn(COMMANDS, command ?? "") ? COMMANDS[command] : undefined;
-  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${[...Object.keys(COMMANDS), "status", "requeue <finding-id>"].join(" | ")}`);
+  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${[...Object.keys(COMMANDS), "status", "requeue <finding-id> ..."].join(" | ")}`);
   requireFor(selected.needs);
   if (config.repoPath && !existsSync(join(config.repoPath, ".git"))) throw new Error(`TARGET_REPO_PATH isn't a git checkout: ${config.repoPath}`);
 

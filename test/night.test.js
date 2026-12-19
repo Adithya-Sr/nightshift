@@ -4,7 +4,7 @@ import { InMemoryDurableRunStore } from "@future-agi/omega-core";
 import { loadConfig } from "../src/config.js";
 import { NightController, createNight, describeNights } from "../src/night.js";
 import { crewAgent, runAlone } from "../src/omega.js";
-import { tempStore } from "./helpers.js";
+import { tempDir, tempStore } from "./helpers.js";
 
 const HEAD = "a".repeat(40);
 const ignore = () => {};
@@ -15,7 +15,7 @@ function crew(t, { issues = [], hotspots = [], gates = [], now, tirion = async (
   let time = now;
   const pull = { number: 1, state: "open", merged: false, mergeable_state: "clean", head: { sha: HEAD } };
   const ctx = {
-    config: { ...loadConfig({ SONAR_TOKEN: "t", SONAR_PROJECT_KEY: "p" }), pollMs: 1 },
+    config: { ...loadConfig({ NIGHTSHIFT_HOME: tempDir(t), SONAR_TOKEN: "t", SONAR_PROJECT_KEY: "p" }), pollMs: 1 },
     store: tempStore(t),
     runStore: new InMemoryDurableRunStore(),
     sonar: {

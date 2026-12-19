@@ -127,7 +127,7 @@ async function crashAndResume(t, killAfter) {
   // Tirion repeats only when the kill came after it ran and before its work was committed.
   const tirionRuns = readFileSync(join(dir, ".nightshift", "tirion-runs"), "utf8").length;
   assert.equal(tirionRuns, killedAfter === "tirion" ? 3 : 2, where);
-  const log = readFileSync(join(dir, "runs", `${findings[0].id}.log`), "utf8").trim().split("\n");
+  const log = readFileSync(join(dir, "runs", "history", `${findings[0].id}.log`), "utf8").trim().split("\n");
   assert.equal(log.length, history.length, where);
   assert.deepEqual(readdirSync(join(dir, ".nightshift", "worktrees")), [], where);
   assert.match(readFileSync(join(dir, "reports", "main.md"), "utf8"), /PR #1/, where);
@@ -141,6 +141,12 @@ async function crashAndResume(t, killAfter) {
     ["scanner", "fixer", "gatekeeper", "fixer", "gatekeeper"].map((id) => `${id} succeeded`),
     where
   );
+  // The night that was cut off has one folder, whose summary and logs cover all of it.
+  const nightDir = join(dir, "runs", runs[0].metadata.night);
+  const summary = readFileSync(join(nightDir, "summary.md"), "utf8");
+  assert.match(summary, /\*\*Status:\*\* Finished/, where);
+  assert.match(summary, /new → in_progress → pending_gate → retry → in_progress → pending_gate → done/, where);
+  assert.equal(readFileSync(join(nightDir, "findings", `${findings[0].id}.log`), "utf8").trim().split("\n").length, history.length, where);
   return killedAfter;
 }
 

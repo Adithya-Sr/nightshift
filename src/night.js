@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import {
   DurableRunController,
   DurableRunDueTaskScheduler,
@@ -8,7 +9,8 @@ import {
 import { createFixer } from "./agents/fixer.js";
 import { createGatekeeper } from "./agents/gatekeeper.js";
 import { createScanner } from "./agents/scanner.js";
-import { NO_TRACE, createRuntime, reportedErrors } from "./omega.js";
+import { NightLog } from "./night-log.js";
+import { NO_TRACE, createRuntime, remainingErrors } from "./omega.js";
 
 const DAY_MS = 86_400_000;
 const WATCH_POLL_MS = 30_000;
@@ -21,14 +23,23 @@ export class NightController extends DurableRunController {
   #agents;
   #log;
   #beforePoll;
+  #onRunStart;
   #onRunEnd;
 
-  constructor({ agents, store, log, beforePoll = async () => {}, onRunEnd = () => {} }) {
+  constructor({ agents, store, log, beforePoll = async () => {}, onRunStart = async () => {}, onRunEnd = async () => {} }) {
     super({ runtime: createRuntime(agents), store, trace: NO_TRACE });
     this.#agents = new Map(agents.map(({ spec }) => [spec.id, spec]));
     this.#log = log;
     this.#beforePoll = beforePoll;
+    this.#onRunStart = onRunStart;
     this.#onRunEnd = onRunEnd;
+  }
+
+  /** dispatchNext calls this, and runs the agent right after. */
+  async claimNext(options) {
+    const run = await super.claimNext(options);
+    if (run !== undefined) await this.#onRunStart(run);
+    return run;
   }
 
   /** DurableRunWorker calls this for every poll. */
@@ -38,7 +49,7 @@ export class NightController extends DurableRunController {
     if (run?.status === "failed") this.#log(`omega: ${run.agent.id} run failed: ${run.error}`);
     if (run !== undefined) {
       await this.queueHandoff(run);
-      this.#onRunEnd();
+      await this.#onRunEnd();
     }
     return run;
   }
@@ -96,13 +107,19 @@ async function nightlySchedule({ config, store, runStore }, now, start) {
 }
 
 /** Wires the three agents, the run store and the schedule together. `now` is for tests. */
-export function createNight(ctx, { now = () => new Date(), watch = false } = {}) {
+export function createNight(crewCtx, { now = () => new Date(), watch = false } = {}) {
+  const nightLog = new NightLog(crewCtx);
+  const ctx = { ...crewCtx, log: nightLog.log };
   const scanner = createScanner(ctx);
   const controller = new NightController({
     agents: [scanner, createFixer(ctx), createGatekeeper(ctx)],
     store: ctx.runStore,
     log: ctx.log,
-    onRunEnd: ctx.updateReport,
+    onRunStart: ({ metadata }) => nightLog.agentStarted(metadata.night),
+    onRunEnd: async () => {
+      ctx.updateReport?.();
+      await nightLog.agentFinished();
+    },
     beforePoll: watch ? () => queueDueNight() : undefined
   });
   const queue = new DurableRunDueTaskScheduler({
@@ -133,18 +150,18 @@ export function createNight(ctx, { now = () => new Date(), watch = false } = {})
     /** Finishes an interrupted night, or runs a new one now. Returns the problems that were left at the end. */
     async runNow() {
       await controller.recoverHandoffs();
+      await nightLog.recover();
       const unfinished = [...(await ctx.runStore.list("queued")), ...(await ctx.runStore.list("running"))];
       if (unfinished.length > 0) ctx.log("omega: resuming the interrupted night");
       else await queueNight({ scheduleId: "by-hand", taskId: "night", cadence: "manual" }, true);
       const { runs } = await worker({ idleTimeoutMs: 0 }).run();
-      // A later run of the same agent retries what the earlier one couldn't do, so only its last one counts.
-      const lastRuns = new Map(runs.map((run) => [run.agent.id, run]));
-      return { errors: [...lastRuns.values()].flatMap((run) => (run.status === "succeeded" ? reportedErrors(run.output) : [`${run.agent.id}: ${run.error}`])) };
+      return { errors: remainingErrors(runs) };
     },
 
     /** Runs every night as it falls due, until the process is stopped. */
     async watch() {
       await controller.recoverHandoffs();
+      await nightLog.recover();
       const { nextRunAt } = omegaDurableTaskScheduleDueState(await nightlySchedule(ctx, now(), true), now().toISOString());
       ctx.log(`omega: watching the schedule, next night at ${nextRunAt}`);
       // With maxRuns and no idle timeout, the worker keeps polling an empty queue.
@@ -162,6 +179,7 @@ export async function describeNights(ctx) {
   const schedule = await nightlySchedule(ctx, now, false);
   return [
     night === undefined ? "No night has run yet." : `${night}: ${chain.join(" -> ")}`,
+    ...(ctx.store.getScanState(`night:${night}`) === undefined ? [] : [`Summary: ${join(ctx.config.runsDir, night, "summary.md")}`]),
     schedule === undefined
       ? "Nothing is scheduled until you run npm start."
       : `Next night: ${omegaDurableTaskScheduleDueState(schedule, now.toISOString()).nextRunAt} (while npm start is running)`

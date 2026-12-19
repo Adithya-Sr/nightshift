@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function consoleLog(message) {
@@ -7,17 +7,28 @@ export function consoleLog(message) {
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 
-/**
- * Writes runs/<finding-id>.log from the stored transitions. Each write rebuilds the whole file and
- * renames it into place, so a kill can't leave half a line, and a restart restores missing ones.
- */
-export function writeLifecycleLog(runsDir, store, id) {
-  mkdirSync(runsDir, { recursive: true });
-  const lines = store.transitions(id).map(({ at, from_status: from, to_status: to, attempt, note }) => {
+function writeTransitions(dir, id, transitions) {
+  mkdirSync(dir, { recursive: true });
+  const lines = transitions.map(({ at, from_status: from, to_status: to, attempt, note }) => {
     const change = from === null ? to : `${from} -> ${to}`;
     return `${at} ${id} ${change} attempt=${attempt}${note ? ` | ${oneLine(note)}` : ""}\n`;
   });
-  replaceFile(join(runsDir, `${id}.log`), lines.join(""));
+  replaceFile(join(dir, `${id}.log`), lines.join(""));
+}
+
+/**
+ * Writes runs/history/<finding-id>.log, a finding's whole life across all nights, from the stored transitions.
+ * Each write rebuilds the whole file and renames it into place, so a kill can't leave half a line, and a
+ * restart restores missing ones.
+ */
+export function writeLifecycleLog(runsDir, store, id) {
+  writeTransitions(join(runsDir, "history"), id, store.transitions(id));
+}
+
+/** Writes one log per finding in `transitions`, which are those of a single night. */
+export function writeNightFindingLogs(dir, transitions) {
+  mkdirSync(dir, { recursive: true });
+  for (const [id, own] of Map.groupBy(transitions, ({ finding_id: findingId }) => findingId)) writeTransitions(dir, id, own);
 }
 
 /** Writes a whole file and renames it into place, so nobody ever sees half of it. */
@@ -27,5 +38,9 @@ export function replaceFile(file, contents) {
 }
 
 export function rebuildLifecycleLogs(runsDir, store) {
-  for (const { id } of store.list()) writeLifecycleLog(runsDir, store, id);
+  for (const { id } of store.list()) {
+    writeLifecycleLog(runsDir, store, id);
+    // Earlier versions kept these logs directly in runs/. The one just written holds the same lines.
+    rmSync(join(runsDir, `${id}.log`), { force: true });
+  }
 }

@@ -26,7 +26,7 @@ npm start               # every night from here on
 | `npm run gatekeeper` | Only the Gatekeeper: one poll of every pending gate |
 | `npm run reports` | Only the pull request reports |
 | `npm run status` | List the findings, the latest night's chain of agents, and the next night |
-| `npm run requeue -- <finding-id>` | Send a `failed` or `needs_human` finding back to the Fixer |
+| `npm run requeue -- <finding-id> ...` | Send one or more `failed` or `needs_human` findings back to the Fixer |
 | `npm test` | Run the tests. The crash test takes several minutes. |
 
 Only one crew runs at a time. While `npm start` is running, the other commands exit with a message, except `status` and `requeue`. The one-off commands exit with code 1 if a problem was left at the end, such as an API being unreachable.
@@ -73,7 +73,7 @@ Then it writes the [pull request reports](#pull-request-reports). Its last step 
 2. runs `tirion --prompt` for that one finding in a fresh worktree
 3. commits the result to a branch named after the finding, and pushes it
 
-If Tirion fails or changes nothing, the finding becomes `failed`. A git or network error leaves it `in_progress`, and the next pass continues it. The Fixer then hands over to the Gatekeeper.
+If Tirion fails or changes nothing, the finding becomes `failed`, with Tirion's explanation as the reason. A git or network error leaves it `in_progress`, and the next pass continues it. The Fixer then hands over to the Gatekeeper.
 
 **Gatekeeper** (`src/agents/gatekeeper.js`) opens a PR for each `pending_gate` finding and polls that PR's quality gate:
 
@@ -84,6 +84,25 @@ If Tirion fails or changes nothing, the finding becomes `failed`. A git or netwo
 It hands back to the Fixer when a finding needs another attempt. The night ends when nothing is open, or when nothing has moved for `GATE_WAIT_MINUTES`.
 
 The PR opens before the gate passes because SonarQube Cloud's Free plan analyses only the main branch and PRs into it. A gate result counts only if it's for the commit the Fixer pushed, so an old result can't pass a new attempt.
+
+## A folder for every night
+
+Each night, whether `npm start` or `npm run night` started it, gets its own folder in `runs/`:
+
+```
+runs/
+  night-20261219T203000Z/    the time it was due or started, in UTC
+    summary.md               what happened, and what you have to do
+    run.log                  every line the crew printed
+    findings/<id>.log        what changed for each finding that night
+  history/<id>.log           each finding's whole life, across all nights
+```
+
+**Read `summary.md` in the morning.** Its "What to do" list covers everything open now, including problems from earlier nights. Problems with the same cause are one task, with the command to run. The rest of the file covers only that night.
+
+The summary is updated after every agent. A night that was interrupted says so, and continues in the same folder. The other commands, such as `npm run fixer`, don't create a folder, but their changes are in `history/`. Old folders are never deleted.
+
+The code is in `src/night-log.js` and `src/night-summary.js`.
 
 ## The main report
 
@@ -143,7 +162,7 @@ Scanner          Fixer                           Gatekeeper
 
 A finding's id comes from a hash of what identifies it, such as the Sonar issue key or the host, port and service. Seeing it again only updates `last_seen_at`. That includes findings that are already `done`, so a problem that comes back in exactly the same form isn't fixed twice.
 
-`runs/<finding-id>.log` has a timestamped line for each status change:
+`runs/history/<finding-id>.log` has a timestamped line for each status change:
 
 ```
 2026-12-18T02:00:09.120Z cve-1a2b3c4d5e6f new attempt=0 | detected
@@ -152,7 +171,7 @@ A finding's id comes from a hash of what identifies it, such as the Sonar issue 
 
 ## How it survives a crash
 
-Two SQLite files in `.nightshift/` hold the state. `omega-runs.sqlite` says which agent's turn it is and which of its steps are done. `findings.sqlite` says how far each finding got. Each status change is committed there, with its history row, before the agent moves on. The logs in `runs/` are rebuilt from that history at every start.
+Two SQLite files in `.nightshift/` hold the state. `omega-runs.sqlite` says which agent's turn it is and which of its steps are done. `findings.sqlite` says how far each finding got. Each status change is committed there, with its history row, before the agent moves on. The logs in `runs/history/` are rebuilt from that history at every start.
 
 | Killed | What the next run does |
 |---|---|
@@ -175,6 +194,7 @@ Omega's own tool journal is switched off. It refuses to repeat a step that a cra
 - `@future-agi/omega-memory` is installed but not imported. Findings need transactions, so they live in SQLite.
 - Omega's usage analytics are switched off in `src/omega.js`.
 - Tirion and the test commands don't receive `SONAR_TOKEN` or `GITHUB_TOKEN`.
+- With nobody to ask, Tirion refuses whatever its access level would ask about. Fixes need `TIRION_ACCESS=workspace` or higher, or they fail with "Tirion wasn't allowed to edit files".
 - Headless Tirion refuses network access unless you allow it. Dependency upgrades usually need `TIRION_ALLOW_NETWORK`.
 - A passing gate covers Sonar's checks on the new code. It doesn't prove that a flaky test is now stable or that a port is closed.
 - SonarQube's dependency scanning (SCA) needs a separate subscription. Without it, `cve` findings are vulnerabilities in your own code.

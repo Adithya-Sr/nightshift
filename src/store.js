@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS scan_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-`; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since and check_<step>, each as JSON.
+`; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since, check_<step>, night:<night> and open_night, each as JSON.
 
 /** JSON with sorted keys, so equal content always hashes the same. */
 function canonical(value) {
@@ -350,6 +350,14 @@ export class FindingsStore {
 
   transitions(id) {
     return this.#db.prepare("SELECT * FROM transitions WHERE finding_id = ? ORDER BY seq").all(id);
+  }
+
+  lastTransitionSeq() {
+    return this.#db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM transitions").get().seq;
+  }
+
+  transitionsAfter(seq) {
+    return this.#db.prepare("SELECT * FROM transitions WHERE seq > ? ORDER BY seq").all(seq);
   }
 
   lastTransitionAt() {
