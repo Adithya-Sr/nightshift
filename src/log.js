@@ -17,8 +17,12 @@ export function writeLifecycleLog(runsDir, store, id) {
     const change = from === null ? to : `${from} -> ${to}`;
     return `${at} ${id} ${change} attempt=${attempt}${note ? ` | ${oneLine(note)}` : ""}\n`;
   });
-  const file = join(runsDir, `${id}.log`);
-  writeFileSync(`${file}.tmp`, lines.join(""));
+  replaceFile(join(runsDir, `${id}.log`), lines.join(""));
+}
+
+/** Writes a whole file and renames it into place, so nobody ever sees half of it. */
+export function replaceFile(file, contents) {
+  writeFileSync(`${file}.tmp`, contents);
   renameSync(`${file}.tmp`, file);
 }
 

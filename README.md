@@ -1,6 +1,6 @@
 # nightshift
 
-Three agents that look after a repository overnight. The Scanner finds problems, the Fixer has Tirion fix them one at a time, and the Gatekeeper merges a fix only after its SonarQube Cloud quality gate passes. High-risk findings skip all that and go straight to a human.
+Three agents that look after a repository overnight. The Scanner finds problems, the Fixer has Tirion fix them one at a time, and the Gatekeeper merges a fix only after its SonarQube Cloud quality gate passes. High-risk findings skip all that and go straight to a human. The Scanner also has Tirion review the code. The results are in [one report on the base branch](#the-main-report) and [one for every pull request](#pull-request-reports).
 
 They're [Omega](https://github.com/future-agi/omega) agents. Omega's scheduler starts each night, and the agents pass work on as Omega hand-offs. You can kill the crew at any point and start it again: it resumes from the last saved step.
 
@@ -24,6 +24,7 @@ npm start               # every night from here on
 | `npm run scanner` | Only the Scanner, once, without handing over |
 | `npm run fixer` | Only the Fixer, once, without handing over |
 | `npm run gatekeeper` | Only the Gatekeeper: one poll of every pending gate |
+| `npm run reports` | Only the pull request reports |
 | `npm run status` | List the findings, the latest night's chain of agents, and the next night |
 | `npm run requeue -- <finding-id>` | Send a `failed` or `needs_human` finding back to the Fixer |
 | `npm test` | Run the tests. The crash test takes several minutes. |
@@ -32,7 +33,7 @@ Only one crew runs at a time. While `npm start` is running, the other commands e
 
 There is no cron job, but `npm start` only works while its process and the computer are running. Use whatever keeps services alive on your system, such as systemd, pm2, or a Windows Task Scheduler task that runs at log-on. If it was down at `NIGHTLY_AT`, it runs that night as soon as it's back. If it missed several nights, it runs only the latest.
 
-**Before the first unattended run**, know that each low-risk finding costs at least one Tirion run and that its fix is merged into `BASE_BRANCH` with nobody reviewing it. Check that the [triage rule](#triage) suits your repository. Run `npm run scanner` and `npm run status` first to see how much work is waiting.
+**Before the first unattended run**, know that each low-risk finding costs at least one Tirion run and that its fix is merged into `BASE_BRANCH` with nobody reviewing it. Check that the [triage rule](#triage) suits your repository. Run `npm run scanner` and `npm run status` first to see how much work is waiting. The Scanner also uses Tirion: up to `CODE_REVIEW_RUNS` runs per scan for the base branch, and one for each open pull request it hasn't reviewed yet, with no limit per night.
 
 ## How Omega runs a night
 
@@ -56,13 +57,15 @@ Two parts are this project's own code:
 
 ## The agents
 
-**Scanner** (`src/agents/scanner.js`) never changes code or branches. It has three sources, and one failing doesn't stop the others:
+**Scanner** (`src/agents/scanner.js`) never changes code or branches. It has five sources of findings, and one failing doesn't stop the others:
 
 - Open SonarQube Cloud issues of the types in `SONAR_ISSUE_TYPES`, stored as `cve`.
+- SonarQube Cloud security hotspots that nobody has reviewed, stored as `hotspot`.
+- Tirion's review of the whole base branch, stored as `code_bug`. Files go in batches of up to 25, one Tirion run each, and at most `CODE_REVIEW_RUNS` runs per scan. After that, only new and changed files are reviewed. Tirion gets the bugs it already reported in those files, so it can say which are still there.
 - The test suite, run 5 times in a throwaway worktree of the base branch. Tests that both passed and failed are stored as `flaky_test`.
 - A TCP port scan of `SCAN_TARGET_HOST`, compared with the last baseline. Newly opened ports and changed services are stored as `attack_surface`. The first scan of a host only saves the baseline, and prints what was open.
 
-Its last step saves the new baseline and the last-run time. It hands over to the Fixer if there is anything to fix, or to the Gatekeeper if findings are only waiting for a gate.
+Then it writes the [pull request reports](#pull-request-reports). Its last step saves the new baseline and the last-run time. It hands over to the Fixer if there is anything to fix, or to the Gatekeeper if findings are only waiting for a gate.
 
 **Fixer** (`src/agents/fixer.js`) first settles anything left `in_progress`. Next it [triages](#triage) every `new` or `retry` finding. Then, for each one it may fix, it:
 
@@ -82,6 +85,34 @@ It hands back to the Fixer when a finding needs another attempt. The night ends 
 
 The PR opens before the gate passes because SonarQube Cloud's Free plan analyses only the main branch and PRs into it. A gate result counts only if it's for the commit the Fixer pushed, so an old result can't pass a new attempt.
 
+## The main report
+
+`reports/main.md` is one report on everything found in the base branch. It has a summary table, then a section for each open problem with its status, the code, what's wrong, why it matters and how to fix it where that's known. Problems that were fixed or are no longer found are listed at the end, followed by how far each check got.
+
+It's rewritten after every agent run, so in the morning it shows what was fixed and what needs you. Nothing is written before the first scan. Like the pull request reports, it stays on this computer.
+
+A review can miss bugs or report ones that aren't real, so confirm Tirion's findings before acting. The code is in `src/code-review.js` and `src/main-report.js`.
+
+## Pull request reports
+
+Every night the Scanner writes `reports/pr-<number>.md` for each open pull request in `GITHUB_REPOSITORY`, whoever opened it, including those from forks. Pull requests that were closed or merged since the last time get one too, up to 7 days back. The first run covers open ones only. `npm run reports` does the same on demand.
+
+Each report has a summary table, then a section for every problem with its place in the code, what's wrong, why it matters and how to fix it. The problems come from two places:
+
+- **SonarQube Cloud:** every open issue the pull request introduced, of every type, plus security hotspots. `SONAR_ISSUE_TYPES` doesn't apply here. How much Sonar explains depends on what its API returns for the rule.
+- **Tirion:** a review of the changes for logic bugs and security holes. These come from an AI, so confirm them before acting.
+
+Good to know:
+
+- Tirion reviews each commit once. A pull request costs another run only when it gets a new commit.
+- If a check failed or hasn't finished, the report says it's incomplete at the top, and the next run tries again.
+- A report describes the latest commit. When the pull request changes, the report is replaced.
+- A review can only read and search files. It never runs the pull request's code and has no network access for its tools, whatever `TIRION_ACCESS` and `TIRION_ALLOW_NETWORK` say.
+- Reports stay on this computer and git ignores them, because they can describe vulnerabilities that aren't fixed yet. Nothing is posted to GitHub.
+- These problems aren't findings, so the Fixer doesn't touch other people's pull requests.
+
+The code is in `src/pr-reports.js` and `src/markdown.js`.
+
 ## Triage
 
 A passing gate says the new code is clean, not that the change is safe to merge unseen. So before the Fixer claims a finding, the rule in `src/risk.js` decides whether it may be automated. A finding is high risk if any of these is true:
@@ -89,6 +120,8 @@ A passing gate says the new code is clean, not that the change is safe to merge 
 - It's a Sonar issue with a severity of `RISK_SEVERITY` or higher (`CRITICAL` by default), or with no known severity.
 - Its file path contains one of `RISK_PATHS`. The default list covers auth, crypto, secrets and configuration.
 - It's an `attack_surface` finding, because fixing one means changing network configuration.
+- It's a `hotspot`, because Sonar can't tell whether the code is safe.
+- It's a `code_bug`, because an AI review can be wrong.
 
 High-risk findings go straight to `needs_human`, without a Tirion run, branch or PR. The decision is saved in the finding's `risk` field, and the reason is in `npm run status` and `runs/`.
 
@@ -124,6 +157,8 @@ Two SQLite files in `.nightshift/` hold the state. `omega-runs.sqlite` says whic
 | Killed | What the next run does |
 |---|---|
 | During a scan | Repeats only the step that was cut off. The hash drops repeated findings, and the old port baseline is still in place. |
+| During the review of the base branch | Continues with the first batch that wasn't saved |
+| During a pull request report | Writes the reports again, reusing every Tirion review that was saved |
 | Between two agents | Queues the hand-off that was recorded but not started |
 | Before Tirion's work is committed | Repeats the same attempt in a fresh worktree |
 | After the commit, before `pending_gate` | Finds the commit on the branch, pushes it if needed, and doesn't run Tirion again |

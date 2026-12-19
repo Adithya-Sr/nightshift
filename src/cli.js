@@ -8,12 +8,14 @@ import { loadConfig, requireFor } from "./config.js";
 import { GitRepo } from "./git.js";
 import { GitHubClient } from "./github.js";
 import { consoleLog, rebuildLifecycleLogs, writeLifecycleLog } from "./log.js";
+import { writeMainReport } from "./main-report.js";
 import { createNight, describeNights } from "./night.js";
 import { runAlone } from "./omega.js";
+import { reportPullRequests } from "./pr-reports.js";
 import { killLiveChildren, run, tail } from "./proc.js";
 import { SonarClient } from "./sonar.js";
 import { FindingsStore, acquireCrewLock } from "./store.js";
-import { runTirion } from "./tirion.js";
+import { runTirion, runTirionReview } from "./tirion.js";
 
 const CREW = ["scanner", "fixer", "gatekeeper"];
 const COMMANDS = {
@@ -22,7 +24,9 @@ const COMMANDS = {
   scanner: { needs: ["scanner"], run: (ctx) => runAlone(createScanner(ctx)) },
   fixer: { needs: ["fixer"], run: (ctx) => runAlone(createFixer(ctx)) },
   // Without a wait, it polls each gate once.
-  gatekeeper: { needs: ["gatekeeper"], run: (ctx) => runAlone(createGatekeeper({ ...ctx, config: { ...ctx.config, waitMs: 0 } })) }
+  gatekeeper: { needs: ["gatekeeper"], run: (ctx) => runAlone(createGatekeeper({ ...ctx, config: { ...ctx.config, waitMs: 0 } })) },
+  // The Scanner's pull request step by itself.
+  reports: { needs: ["reports"], run: reportPullRequests }
 };
 
 function openStore(config) {
@@ -78,8 +82,8 @@ async function main([command, argument]) {
   requireFor(selected.needs);
   if (config.repoPath && !existsSync(join(config.repoPath, ".git"))) throw new Error(`TARGET_REPO_PATH isn't a git checkout: ${config.repoPath}`);
 
-  if (selected.needs.includes("fixer")) {
-    // A wrong TIRION_BIN would otherwise mark every finding failed.
+  if (selected.needs.includes("fixer") || selected.needs.includes("reports")) {
+    // A wrong TIRION_BIN would otherwise mark every finding failed, or leave every report incomplete.
     const version = await run(config.tirion.bin, ["--version"], { timeoutMs: 60_000 });
     if (version.code !== 0) throw new Error(`${config.tirion.bin} --version failed: ${tail(version)}`);
   }
@@ -95,16 +99,27 @@ async function main([command, argument]) {
   }
 
   const runStore = await openRunStore(config);
+  const updateReport = () => {
+    try {
+      writeMainReport({ config, store });
+    } catch (error) {
+      // Everything in it is in the store, so the next agent run writes it again.
+      consoleLog(`report: couldn't write reports/main.md: ${error.message}`);
+    }
+  };
   const { errors } = await selected.run({
     config,
     store,
     runStore,
+    updateReport,
     sonar: new SonarClient(config.sonar),
     github: new GitHubClient(config.github),
     git: new GitRepo(config),
     tirion: (prompt, cwd) => runTirion(config.tirion, prompt, cwd),
+    tirionReview: (prompt, schema, cwd) => runTirionReview(config.tirion, prompt, schema, cwd),
     log: consoleLog
   });
+  updateReport();
   await showStatus({ config, store, runStore });
   runStore.close();
   store.close();

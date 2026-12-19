@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config.js";
 import { GitRepo } from "../src/git.js";
 import { GitHubClient } from "../src/github.js";
 import { rebuildLifecycleLogs, writeLifecycleLog } from "../src/log.js";
+import { writeMainReport } from "../src/main-report.js";
 import { createNight } from "../src/night.js";
 import { SonarClient } from "../src/sonar.js";
 import { FindingsStore, acquireCrewLock } from "../src/store.js";
@@ -61,11 +62,13 @@ const runStore = await SqliteDurableRunStore.open(join(config.dataDir, "omega-ru
 const { errors } = await createNight({
   config,
   runStore: killable(runStore, ["createIfAbsent", "claim", "checkpoint", "update", "recoverStale"], "omega."),
-  store: killable(store, ["addFinding", "transition", "update", "savePoll", "finishScan"]),
+  store: killable(store, ["addFinding", "transition", "update", "savePoll", "finishScan", "saveDocs", "saveCodeReview"]),
   git: killable(new GitRepo(config), ["startAttempt", "addWorktree", "commitFix", "push", "removeWorktree"]),
   github: killable(new GitHubClient(config.github), ["createPullRequest", "mergePullRequest"]),
   sonar: new SonarClient(config.sonar),
   tirion: (...args) => fake.tirion(...args),
+  tirionReview: async () => ({ bugs: [] }),
+  updateReport: () => writeMainReport({ config, store }),
   log: () => {}
 }).runNow();
 if (errors.length > 0) throw new Error(errors.join("\n"));

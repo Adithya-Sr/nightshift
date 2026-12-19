@@ -65,6 +65,41 @@ export class GitRepo {
     return dir;
   }
 
+  /** Fetches a PR's commits, including one from a fork, without creating a branch. */
+  async fetchPullRequest(number) {
+    await this.fetchBase();
+    await this.#git(["fetch", "origin", `refs/pull/${number}/head`]);
+  }
+
+  /**
+   * Writes what a PR changes, from where it left its base, into a file in `dir` and returns the file's name.
+   * The name is random so that the PR can't contain a link with that name pointing somewhere else.
+   */
+  async writeDiff(dir, baseSha, headSha) {
+    const name = `nightshift-${randomBytes(8).toString("hex")}.diff`;
+    await this.#git(["diff", `--output=${join(dir, name)}`, `${baseSha}...${headSha}`]);
+    return name;
+  }
+
+  /** Every regular file in a commit, as { path, blob, size }. `blob` changes exactly when the content does. */
+  async listFiles(sha) {
+    const entries = (await this.#git(["ls-tree", "-r", "-l", "-z", sha])).split("\0").filter(Boolean);
+    const files = [];
+    for (const entry of entries) {
+      const match = /^(\d+) \w+ (\w+) +(\d+|-)\t([\s\S]+)$/.exec(entry);
+      if (!match) throw new Error("git ls-tree gave a file list that can't be read");
+      const [, mode, blob, size, path] = match;
+      if (mode.startsWith("100")) files.push({ path, blob, size: Number(size) });
+    }
+    return files;
+  }
+
+  /** A file's lines as of a commit, or undefined if it isn't there. */
+  async readLines(sha, path) {
+    const result = await this.#run(["show", `${sha}:${path}`]);
+    return result.code === 0 ? result.stdout.split(/\r?\n/) : undefined;
+  }
+
   /** Best effort: a file still open on Windows can block removal, and the next run tries again. */
   async removeWorktree(dir) {
     await this.#run(["worktree", "remove", "--force", dir]);
