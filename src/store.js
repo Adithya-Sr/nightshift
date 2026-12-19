@@ -3,8 +3,6 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-export const FINDING_TYPES = ["cve", "flaky_test", "attack_surface"];
-
 // Every status change the crew may make. Anything else is a bug and throws.
 const ALLOWED = {
   new: ["in_progress", "needs_human"],
@@ -18,11 +16,10 @@ const ALLOWED = {
 
 const PATCHABLE = ["risk", "attempt", "failed_gates", "failure_context", "branch", "base_sha", "head_sha", "pr_number"];
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS findings (
+const FINDINGS_COLUMNS = `(
   id TEXT PRIMARY KEY,
   content_hash TEXT NOT NULL UNIQUE,
-  type TEXT NOT NULL CHECK (type IN ('cve', 'flaky_test', 'attack_surface')),
+  type TEXT NOT NULL CHECK (type IN ('cve', 'flaky_test', 'attack_surface', 'hotspot', 'code_bug')),
   detected_at TEXT NOT NULL,
   last_seen_at TEXT NOT NULL,
   detail TEXT NOT NULL,
@@ -37,7 +34,10 @@ CREATE TABLE IF NOT EXISTS findings (
   head_sha TEXT,
   pr_number INTEGER,
   updated_at TEXT NOT NULL
-);
+)`;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS findings ${FINDINGS_COLUMNS};
 CREATE TABLE IF NOT EXISTS gate_polls (
   finding_id TEXT NOT NULL REFERENCES findings(id),
   attempt INTEGER NOT NULL,
@@ -57,11 +57,28 @@ CREATE TABLE IF NOT EXISTS transitions (
   at TEXT NOT NULL,
   note TEXT
 );
+CREATE TABLE IF NOT EXISTS finding_docs (
+  finding_id TEXT PRIMARY KEY REFERENCES findings(id),
+  doc TEXT, -- JSON, what the report shows; NULL if the source stopped reporting it before this table existed
+  present INTEGER NOT NULL, -- whether the source's latest finished check still found it
+  checked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS file_reviews (
+  path TEXT PRIMARY KEY,
+  blob TEXT NOT NULL,
+  reviewed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pr_reviews (
+  pr_number INTEGER PRIMARY KEY,
+  head_sha TEXT NOT NULL,
+  review TEXT NOT NULL, -- JSON
+  reviewed_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS scan_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-`; // scan_state holds port_baseline, last_run, scan_draft and schedule, each as JSON.
+`; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since and check_<step>, each as JSON.
 
 /** JSON with sorted keys, so equal content always hashes the same. */
 function canonical(value) {
@@ -89,11 +106,28 @@ export class FindingsStore {
     // FULL makes each commit reach the disk before the call returns.
     this.#db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
     this.#db.exec(SCHEMA);
-    // Stores created before triage existed don't have the risk column yet.
+    this.#upgradeFindings();
+  }
+
+  /**
+   * Stores from earlier versions lack the risk column or the newer finding types. SQLite can't change a CHECK,
+   * so the table is rebuilt the way its documentation describes, with foreign keys off until it's back in place.
+   */
+  #upgradeFindings() {
+    this.#db.exec("PRAGMA foreign_keys = OFF");
     this.#transaction(() => {
-      const columns = this.#db.prepare("SELECT name FROM pragma_table_info('findings')").all();
-      if (!columns.some(({ name }) => name === "risk")) this.#db.exec("ALTER TABLE findings ADD COLUMN risk TEXT CHECK (risk IN ('low', 'high'))");
+      const columns = this.#db.prepare("SELECT name FROM pragma_table_info('findings')").all().map(({ name }) => name);
+      const { sql } = this.#db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'findings'").get();
+      if (columns.includes("risk") && sql.includes("'code_bug'")) return;
+      const names = columns.join(", ");
+      this.#db.exec(`
+        CREATE TABLE findings_upgraded ${FINDINGS_COLUMNS};
+        INSERT INTO findings_upgraded (${names}) SELECT ${names} FROM findings;
+        DROP TABLE findings;
+        ALTER TABLE findings_upgraded RENAME TO findings;
+      `);
     });
+    this.#db.exec("PRAGMA foreign_keys = ON");
   }
 
   close() {
@@ -122,26 +156,114 @@ export class FindingsStore {
    * Adds a finding unless one with the same content hash exists, whatever its status.
    * `identity` holds only the stable facts: anything that varies between runs belongs in `detail`.
    */
-  addFinding({ type, identity, detail }) {
+  addFinding(finding) {
+    const result = this.#transaction(() => this.#insertFinding(finding, this.#clock()));
+    if (result.created) this.#onTransition(result.id);
+    return result;
+  }
+
+  #insertFinding({ type, identity, detail }, now) {
     const hash = contentHash(type, identity);
     const id = `${type.replaceAll("_", "-")}-${hash.slice(0, 12)}`;
+    const { changes } = this.#db
+      .prepare(
+        `INSERT INTO findings (id, content_hash, type, detected_at, last_seen_at, detail, status, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'new', ?) ON CONFLICT (content_hash) DO NOTHING`
+      )
+      .run(id, hash, type, now, now, JSON.stringify(detail), now);
+    const created = Number(changes) === 1;
+    if (created) this.#recordTransition(id, null, "new", 0, now, "detected");
+    else this.#markSeen(id, now);
+    return { id, created };
+  }
+
+  #markSeen(id, now) {
+    this.#db.prepare("UPDATE findings SET last_seen_at = ? WHERE id = ?").run(now, id);
+  }
+
+  /** Records what a finished check of one finding type found. Findings of that type that aren't in `docs` are gone. */
+  saveDocs(type, docs) {
+    const now = this.#clock();
+    this.#transaction(() => {
+      this.#db
+        .prepare(
+          `INSERT INTO finding_docs (finding_id, doc, present, checked_at) SELECT id, NULL, 0, ? FROM findings WHERE type = ?
+           ON CONFLICT (finding_id) DO UPDATE SET present = 0, checked_at = excluded.checked_at`
+        )
+        .run(now, type);
+      for (const { id, doc } of docs) this.#saveDoc(id, doc, now);
+    });
+  }
+
+  #saveDoc(id, doc, now) {
+    this.#db
+      .prepare(
+        `INSERT INTO finding_docs (finding_id, doc, present, checked_at) VALUES (?, ?, 1, ?)
+         ON CONFLICT (finding_id) DO UPDATE SET doc = excluded.doc, present = 1, checked_at = excluded.checked_at`
+      )
+      .run(id, JSON.stringify(doc), now);
+  }
+
+  /** Every finding with its saved `doc`, `present` and `checked_at`. They're null if no check has saved them. */
+  listWithDocs() {
+    return this.#db
+      .prepare("SELECT f.*, d.doc, d.present, d.checked_at FROM findings f LEFT JOIN finding_docs d ON d.finding_id = f.id ORDER BY f.detected_at, f.id")
+      .all()
+      .map((row) => ({ ...this.#row(row), doc: row.doc === null ? undefined : JSON.parse(row.doc) }));
+  }
+
+  /** The content each file had when it was last reviewed, by path. */
+  reviewedFiles() {
+    return new Map(this.#db.prepare("SELECT path, blob FROM file_reviews").all().map(({ path, blob }) => [path, blob]));
+  }
+
+  /** Drops files that no longer exist, along with the bugs that were in them. */
+  forgetFiles(paths) {
+    if (paths.length === 0) return;
+    this.#transaction(() => {
+      this.#markBugsGone(paths, this.#clock());
+      const remove = this.#db.prepare("DELETE FROM file_reviews WHERE path = ?");
+      for (const path of paths) remove.run(path);
+    });
+  }
+
+  #markBugsGone(paths, now) {
+    const inFiles = new Set(paths);
+    const update = this.#db.prepare("UPDATE finding_docs SET present = 0, checked_at = ? WHERE finding_id = ?");
+    for (const { id, detail } of this.#db.prepare("SELECT id, detail FROM findings WHERE type = 'code_bug'").all()) {
+      if (inFiles.has(JSON.parse(detail).file)) update.run(now, id);
+    }
+  }
+
+  /**
+   * Saves one review of `files` ({ path, blob }) and every bug it found in them, all in one commit. A bug with a
+   * `knownId` is a finding that exists already. Returns the ids of the new findings.
+   */
+  saveCodeReview(files, bugs) {
     const now = this.#clock();
     const created = this.#transaction(() => {
-      const { changes } = this.#db
-        .prepare(
-          `INSERT INTO findings (id, content_hash, type, detected_at, last_seen_at, detail, status, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'new', ?) ON CONFLICT (content_hash) DO NOTHING`
-        )
-        .run(id, hash, type, now, now, JSON.stringify(detail), now);
-      if (Number(changes) === 0) {
-        this.#db.prepare("UPDATE findings SET last_seen_at = ? WHERE content_hash = ?").run(now, hash);
-        return false;
+      this.#markBugsGone(files.map(({ path }) => path), now);
+      const ids = [];
+      for (const { knownId, detail, doc } of bugs) {
+        let id = knownId;
+        if (id !== undefined) {
+          this.#markSeen(id, now);
+        } else {
+          const result = this.#insertFinding({ type: "code_bug", identity: { file: detail.file, title: detail.title }, detail }, now);
+          id = result.id;
+          if (result.created) ids.push(id);
+        }
+        this.#saveDoc(id, doc, now);
       }
-      this.#recordTransition(id, null, "new", 0, now, "detected");
-      return true;
+      const review = this.#db.prepare(
+        `INSERT INTO file_reviews (path, blob, reviewed_at) VALUES (?, ?, ?)
+         ON CONFLICT (path) DO UPDATE SET blob = excluded.blob, reviewed_at = excluded.reviewed_at`
+      );
+      for (const { path, blob } of files) review.run(path, blob, now);
+      return ids;
     });
-    if (created) this.#onTransition(id);
-    return { id, created };
+    for (const id of created) this.#onTransition(id);
+    return created;
   }
 
   #row(row) {
@@ -209,6 +331,21 @@ export class FindingsStore {
 
   getPoll(finding) {
     return this.#db.prepare("SELECT * FROM gate_polls WHERE finding_id = ? AND attempt = ?").get(finding.id, finding.attempt);
+  }
+
+  /** Tirion's saved review of a PR, if it was for this commit. */
+  getReview(prNumber, headSha) {
+    const row = this.#db.prepare("SELECT review FROM pr_reviews WHERE pr_number = ? AND head_sha = ?").get(prNumber, headSha);
+    return row === undefined ? undefined : JSON.parse(row.review);
+  }
+
+  saveReview(prNumber, headSha, review) {
+    this.#db
+      .prepare(
+        `INSERT INTO pr_reviews (pr_number, head_sha, review, reviewed_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (pr_number) DO UPDATE SET head_sha = excluded.head_sha, review = excluded.review, reviewed_at = excluded.reviewed_at`
+      )
+      .run(prNumber, headSha, JSON.stringify(review), this.#clock());
   }
 
   transitions(id) {

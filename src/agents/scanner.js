@@ -1,6 +1,9 @@
+import { reviewCodebase } from "../code-review.js";
 import { detectFlakyTests } from "../flaky.js";
 import { crewAgent } from "../omega.js";
 import { diffScan, scanPorts } from "../portscan.js";
+import { reportPullRequests } from "../pr-reports.js";
+import { addCode, hotspotProblem, issueProblem } from "../problems.js";
 
 /**
  * Finds problems and stores each as a `new` finding. It never changes code or branches: tests run in
@@ -9,36 +12,63 @@ import { diffScan, scanPorts } from "../portscan.js";
  * Omega saves the run after each step, so a crash repeats only the step it interrupted. What the last
  * step needs from the earlier ones is therefore staged in the store, not kept in memory.
  */
-export function createScanner({ config, store, sonar, git, log }) {
+export function createScanner(ctx) {
+  const { config, store, sonar, git, log } = ctx;
+
+  /**
+   * A step that checks one thing. `scan` returns a `note` for the report on how far it got, `complete: false`
+   * if it has more to do, and any `errors` that didn't stop it.
+   */
   const source = (id, description, setting, scan) => ({
     id,
     description,
     run: async () => {
-      let created = 0;
+      const finish = (check) => {
+        store.setScanState(`check_${id}`, check);
+        return {};
+      };
       const add = (finding) => {
         const result = store.addFinding(finding);
-        if (!result.created) return;
-        created += 1;
-        log(`scanner: new finding ${result.id}`);
+        if (result.created) log(`scanner: new finding ${result.id}`);
+        return result.id;
+      };
+      const fail = (message) => {
+        store.stageScan({ error: `${id}: ${message}` });
+        log(`scanner: ${id} failed: ${message}`);
       };
       if (!setting.value) {
-        log(`scanner: skipped ${id}, ${setting.name} isn't set`);
-        return { created };
+        log(`scanner: skipped ${id}, ${setting.missing}`);
+        return finish({ complete: false, skipped: true, note: `skipped, because ${setting.missing}.` });
       }
       try {
-        await scan(add);
+        const { note, complete = true, errors = [] } = await scan(add);
+        errors.forEach(fail);
+        return finish({ complete: complete && errors.length === 0, note: [note, ...errors.map((error) => `Failed: ${error}`)].join(" ") });
       } catch (error) {
-        store.stageScan({ error: `${id}: ${error.message}` });
-        log(`scanner: ${id} failed: ${error.message}`);
+        fail(error.message);
+        return finish({ complete: false, note: `failed on the latest scan: ${error.message}` });
       }
-      return { created };
     }
   });
+
+  const sonarSetting = { missing: "SONAR_TOKEN or SONAR_PROJECT_KEY isn't set", value: config.sonar.token && config.sonar.projectKey };
+
+  /** Saves what the report shows for Sonar's findings. The code around them is a bonus, so a git error doesn't stop it. */
+  const saveSonarDocs = async (type, docs) => {
+    if (config.repoPath && docs.length > 0) {
+      try {
+        await addCode(git, await git.fetchBase(), docs.map(({ doc }) => doc));
+      } catch (error) {
+        log(`scanner: the report won't show code for Sonar's findings: ${error.message}`);
+      }
+    }
+    store.saveDocs(type, docs);
+  };
 
   return crewAgent({
     id: "scanner",
     name: "Scanner",
-    instructions: "Store open SonarQube issues, flaky tests and network exposure changes as findings, then hand them over.",
+    instructions: "Store open SonarQube issues and hotspots, bugs from a code review, flaky tests and network exposure changes as findings, write a bug report for each pull request, then hand the findings over.",
     handoffs: ["fixer", "gatekeeper"],
     steps: [
       {
@@ -52,10 +82,11 @@ export function createScanner({ config, store, sonar, git, log }) {
       source(
         "pull_sonar_issues",
         "Store open SonarQube Cloud issues as findings.",
-        { name: "SONAR_TOKEN or SONAR_PROJECT_KEY", value: config.sonar.token && config.sonar.projectKey },
+        sonarSetting,
         async (add) => {
+          const found = [];
           for (const issue of await sonar.openIssues()) {
-            add({
+            const id = add({
               type: "cve",
               identity: { project: config.sonar.projectKey, issue: issue.key },
               detail: {
@@ -69,23 +100,55 @@ export function createScanner({ config, store, sonar, git, log }) {
                 tags: issue.tags ?? []
               }
             });
+            found.push({ id, issue });
           }
+          const rules = new Map();
+          const docs = [];
+          for (const { id, issue } of found) {
+            if (!rules.has(issue.rule)) rules.set(issue.rule, await sonar.rule(issue.rule, issue.organization));
+            docs.push({ id, doc: issueProblem(issue, rules.get(issue.rule), sonar.pageFor("issues", issue.key)) });
+          }
+          await saveSonarDocs("cve", docs);
+          return { note: `${docs.length} open, of the types ${config.sonar.issueTypes}. Line numbers are from Sonar's latest analysis.` };
         }
       ),
+      source("pull_sonar_hotspots", "Store SonarQube Cloud security hotspots that nobody has reviewed as findings.", sonarSetting, async (add) => {
+        const docs = [];
+        for (const hotspot of await sonar.openHotspots()) {
+          const id = add({
+            type: "hotspot",
+            identity: { project: config.sonar.projectKey, hotspot: hotspot.key },
+            detail: {
+              hotspot: hotspot.key,
+              rule: hotspot.ruleKey,
+              category: hotspot.securityCategory,
+              probability: hotspot.vulnerabilityProbability,
+              message: hotspot.message,
+              component: hotspot.component,
+              line: hotspot.line ?? null
+            }
+          });
+          docs.push({ id, doc: hotspotProblem(hotspot, sonar.pageFor("hotspots", hotspot.key)) });
+        }
+        await saveSonarDocs("hotspot", docs);
+        return { note: `${docs.length} waiting for a review.` };
+      }),
       source(
         "detect_flaky_tests",
         "Run the test suite 5 times and store tests with mixed results as findings.",
-        { name: "TARGET_REPO_PATH", value: config.repoPath },
+        { missing: "TARGET_REPO_PATH isn't set", value: config.repoPath },
         async (add) => {
-          for (const { identity, passed, failed, message } of await detectFlakyTests(git, config.tests)) {
+          const flaky = await detectFlakyTests(git, config.tests);
+          for (const { identity, passed, failed, message } of flaky) {
             add({ type: "flaky_test", identity, detail: { ...identity, passed, failed, failure: message.slice(0, 2000) } });
           }
+          return { note: `ran the tests ${config.tests.runs} times and saw ${flaky.length} with mixed results. One that rarely fails can be missed.` };
         }
       ),
       source(
         "scan_ports",
         "Scan the target host and store changes since the last baseline as findings.",
-        { name: "SCAN_TARGET_HOST", value: config.scan.host },
+        { missing: "SCAN_TARGET_HOST isn't set", value: config.scan.host },
         async (add) => {
           const diff = diffScan(store.getScanState("port_baseline"), await scanPorts(config.scan));
           for (const change of diff.changes) {
@@ -96,6 +159,24 @@ export function createScanner({ config, store, sonar, git, log }) {
             log(`scanner: first scan of ${config.scan.host}, saving its open ports as the baseline: ${open.join(", ") || "none"}`);
           }
           store.stageScan({ baseline: diff.baseline });
+          return { note: diff.first ? "saved the open ports as the baseline. Later scans report what changed." : `saw ${diff.changes.length} change(s) since the scan before.` };
+        }
+      ),
+      source(
+        // After Sonar's steps, so Tirion can leave out what Sonar already reported.
+        "review_codebase",
+        "Have Tirion review the files that are new or changed since their last review, and store the bugs as findings.",
+        { missing: config.repoPath ? "CODE_REVIEW_RUNS is 0" : "TARGET_REPO_PATH isn't set", value: config.repoPath && config.reviewRuns > 0 },
+        () => reviewCodebase(ctx)
+      ),
+      source(
+        "report_pull_requests",
+        "Write a Markdown report of the bugs in each pull request.",
+        { missing: "GITHUB_TOKEN, GITHUB_REPOSITORY or TARGET_REPO_PATH isn't set", value: config.github.token && config.github.repository && config.repoPath },
+        async () => {
+          // These bugs aren't findings: they aren't in the base branch, so there is nothing for the Fixer to fix there.
+          const { errors } = await reportPullRequests(ctx);
+          return { note: "finished.", errors };
         }
       ),
       {

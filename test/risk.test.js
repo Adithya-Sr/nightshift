@@ -39,6 +39,11 @@ test("network exposure is always high risk", () => {
   assert.equal(riskReasons({ type: "attack_surface", detail: { host: "h", port: 6379 } }, risk).length, 1);
 });
 
+test("hotspots and bugs from an AI review always go to a person", () => {
+  assert.equal(riskReasons({ type: "hotspot", detail: { component: "shop:src/cart.js" } }, risk).length, 1);
+  assert.equal(riskReasons({ type: "code_bug", detail: { file: "src/cart.js", severity: "MINOR" } }, risk).length, 1);
+});
+
 test("the rule's settings are read and checked", () => {
   const custom = loadConfig({ RISK_SEVERITY: "major", RISK_PATHS: "Payments, billing" }).risk;
   assert.deepEqual(custom, { severity: "MAJOR", paths: ["payments", "billing"] });

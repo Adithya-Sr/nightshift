@@ -21,12 +21,14 @@ export class NightController extends DurableRunController {
   #agents;
   #log;
   #beforePoll;
+  #onRunEnd;
 
-  constructor({ agents, store, log, beforePoll = async () => {} }) {
+  constructor({ agents, store, log, beforePoll = async () => {}, onRunEnd = () => {} }) {
     super({ runtime: createRuntime(agents), store, trace: NO_TRACE });
     this.#agents = new Map(agents.map(({ spec }) => [spec.id, spec]));
     this.#log = log;
     this.#beforePoll = beforePoll;
+    this.#onRunEnd = onRunEnd;
   }
 
   /** DurableRunWorker calls this for every poll. */
@@ -34,7 +36,10 @@ export class NightController extends DurableRunController {
     await this.#beforePoll();
     const run = await super.dispatchNext(options);
     if (run?.status === "failed") this.#log(`omega: ${run.agent.id} run failed: ${run.error}`);
-    if (run !== undefined) await this.queueHandoff(run);
+    if (run !== undefined) {
+      await this.queueHandoff(run);
+      this.#onRunEnd();
+    }
     return run;
   }
 
@@ -97,6 +102,7 @@ export function createNight(ctx, { now = () => new Date(), watch = false } = {})
     agents: [scanner, createFixer(ctx), createGatekeeper(ctx)],
     store: ctx.runStore,
     log: ctx.log,
+    onRunEnd: ctx.updateReport,
     beforePoll: watch ? () => queueDueNight() : undefined
   });
   const queue = new DurableRunDueTaskScheduler({

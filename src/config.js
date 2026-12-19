@@ -16,7 +16,8 @@ const DEFAULT_RISK_PATHS =
 const REQUIRED = {
   scanner: [],
   fixer: ["TARGET_REPO_PATH"],
-  gatekeeper: ["SONAR_TOKEN", "SONAR_PROJECT_KEY", "GITHUB_TOKEN", "GITHUB_REPOSITORY"]
+  gatekeeper: ["SONAR_TOKEN", "SONAR_PROJECT_KEY", "GITHUB_TOKEN", "GITHUB_REPOSITORY"],
+  reports: ["TARGET_REPO_PATH", "GITHUB_TOKEN", "GITHUB_REPOSITORY"]
 };
 
 export function loadConfig(env = process.env) {
@@ -39,15 +40,19 @@ export function loadConfig(env = process.env) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(nightlyAt)) throw new Error("NIGHTLY_AT must be a 24-hour UTC time such as 02:00");
   const riskSeverity = text("RISK_SEVERITY", "CRITICAL").toUpperCase();
   if (!SEVERITIES.includes(riskSeverity)) throw new Error(`RISK_SEVERITY must be one of ${SEVERITIES.join(", ")}`);
+  const reviewRuns = Number(text("CODE_REVIEW_RUNS", "10"));
+  if (!Number.isInteger(reviewRuns) || reviewRuns < 0) throw new Error("CODE_REVIEW_RUNS must be a whole number, or 0 to turn the review off");
   const home = resolve(ROOT, text("NIGHTSHIFT_HOME", ROOT));
   const repoPath = text("TARGET_REPO_PATH");
 
   return {
     dataDir: join(home, ".nightshift"),
     runsDir: join(home, "runs"),
+    reportsDir: join(home, "reports"),
     repoPath: repoPath && resolve(ROOT, repoPath),
     baseBranch: text("BASE_BRANCH", "main"),
     nightlyAt,
+    reviewRuns,
     retryLimit,
     pollMs: positive("GATE_POLL_SECONDS", 30) * 1000,
     waitMs: positive("GATE_WAIT_MINUTES", 30) * 60_000,

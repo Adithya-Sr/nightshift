@@ -13,6 +13,7 @@
     "scanner": "node src/cli.js scanner",
     "fixer": "node src/cli.js fixer",
     "gatekeeper": "node src/cli.js gatekeeper",
+    "reports": "node src/cli.js reports",
     "status": "node src/cli.js status",
     "requeue": "node src/cli.js requeue",
     "test": "node --test \"test/*.test.js\""

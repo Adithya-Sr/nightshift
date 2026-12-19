@@ -11,7 +11,7 @@ const ignore = () => {};
 const issue = (key, more = {}) => ({ key, severity: "MAJOR", component: "p:src/app.js", ...more });
 
 /** The whole crew with git, Tirion, Sonar and GitHub faked. `gates` lists the gate result of each poll. */
-function crew(t, { issues = [], gates = [], now, tirion = async () => {} } = {}) {
+function crew(t, { issues = [], hotspots = [], gates = [], now, tirion = async () => {} } = {}) {
   let time = now;
   const pull = { number: 1, state: "open", merged: false, mergeable_state: "clean", head: { sha: HEAD } };
   const ctx = {
@@ -20,6 +20,9 @@ function crew(t, { issues = [], gates = [], now, tirion = async () => {} } = {})
     runStore: new InMemoryDurableRunStore(),
     sonar: {
       openIssues: async () => issues,
+      openHotspots: async () => hotspots,
+      rule: async () => undefined,
+      pageFor: () => "url",
       pullRequestGate: async () => ({ result: gates.shift() ?? "WAITING", reason: "r" }),
       gateFailureDetail: async () => "new_coverage: 10"
     },
@@ -72,6 +75,14 @@ test("high-risk findings go to a human without a fix, while low-risk ones carry 
   assert.equal(fixes, 1);
   const blocked = ctx.store.list("needs_human").find(({ detail }) => detail.issue === "I1");
   assert.match(ctx.store.transitions(blocked.id).at(-1).note, /^triage: high risk, severity BLOCKER/);
+});
+
+test("a security hotspot goes to a human, and the report is updated after every agent", async (t) => {
+  const { ctx } = crew(t, { hotspots: [{ key: "H1", ruleKey: "r", message: "m", component: "p:src/app.js", vulnerabilityProbability: "LOW" }] });
+  let updates = 0;
+  await createNight({ ...ctx, updateReport: () => (updates += 1) }).runNow();
+  assert.deepEqual(ctx.store.list().map(({ type, status, attempt }) => [type, status, attempt]), [["hotspot", "needs_human", 0]]);
+  assert.equal(updates, 2);
 });
 
 test("a high-risk finding requeued by a person is fixed, but never merged by the crew", async (t) => {

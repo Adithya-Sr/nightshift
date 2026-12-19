@@ -35,6 +35,8 @@ async function startServices(t, origin) {
       const issues = query.has("pullRequest") ? [] : [{ key: "I1", rule: "r", severity: "MAJOR", message: "m", component: "c" }];
       return { issues, paging: { total: issues.length } };
     }],
+    ["GET", /^\/sonar\/api\/hotspots\/search$/, () => ({ hotspots: [], paging: { total: 0 } })],
+    ["GET", /^\/sonar\/api\/rules\/show$/, () => ({ rule: { name: "Rule" } })],
     ["GET", /^\/sonar\/api\/project_pull_requests\/list$/, () => ({
       pullRequests: pulls.map((pull) => ({ key: String(pull.number), commit: { sha: headOf(pull) }, status: { qualityGateStatus: gate(headOf(pull)) } }))
     })],
@@ -128,6 +130,7 @@ async function crashAndResume(t, killAfter) {
   const log = readFileSync(join(dir, "runs", `${findings[0].id}.log`), "utf8").trim().split("\n");
   assert.equal(log.length, history.length, where);
   assert.deepEqual(readdirSync(join(dir, ".nightshift", "worktrees")), [], where);
+  assert.match(readFileSync(join(dir, "reports", "main.md"), "utf8"), /PR #1/, where);
 
   // However it was cut off, the interrupted night is one unbroken chain with no agent run twice.
   const runStore = await SqliteDurableRunStore.open(join(dir, ".nightshift", "omega-runs.sqlite"));
@@ -167,7 +170,7 @@ test("killed after any side effect, the crew resumes without losing or repeating
   await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, worker));
   if (failures.length > 0) throw failures[0];
   t.diagnostic(`${kills} kills, after: ${[...covered].join(", ")}`);
-  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "finishScan", "transition", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
+  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "transition", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
     assert.ok(covered.has(name), `never killed after ${name}`);
   }
 });

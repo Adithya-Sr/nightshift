@@ -28,6 +28,24 @@ export class GitHubClient {
     return pulls.find(({ state }) => state === "open") ?? pulls.find(({ head }) => head.sha === headSha);
   }
 
+  /** Every open PR, and the closed ones updated since `since` (a Date), so one merged between two nights isn't missed. */
+  async pullRequestsToReport(since) {
+    const open = await this.#pages({ state: "open" });
+    if (since === undefined) return open;
+    const isRecent = (pull) => Date.parse(pull.updated_at) >= since.getTime();
+    const closed = await this.#pages({ state: "closed", sort: "updated", direction: "desc" }, (page) => !isRecent(page.at(-1)));
+    return [...open, ...closed.filter(isRecent)];
+  }
+
+  async #pages(params, isDone = () => false) {
+    const pulls = [];
+    for (let page = 1; ; page += 1) {
+      const found = await this.#request(`pulls?${new URLSearchParams({ ...params, per_page: "100", page: String(page) })}`);
+      pulls.push(...found);
+      if (found.length < 100 || isDone(found)) return pulls;
+    }
+  }
+
   createPullRequest({ branch, base, title, body }) {
     return this.#request("pulls", { method: "POST", body: { head: branch, base, title, body } });
   }

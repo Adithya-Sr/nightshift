@@ -105,8 +105,13 @@ async function scannerContext(t) {
     dataDir: join(dir, "data")
   };
   const store = tempStore(t);
-  const sonar = { openIssues: async () => [{ key: "I1", rule: "js:S1", severity: "MAJOR", message: "m", component: "p:a.js" }] };
-  return { port, repoPath, ctx: { config, store, sonar, git: new GitRepo(config), log: () => {} } };
+  const sonar = {
+    openIssues: async () => [{ key: "I1", rule: "js:S1", severity: "MAJOR", message: "m", component: "p:a.js" }],
+    openHotspots: async () => [],
+    rule: async () => undefined,
+    pageFor: () => "url"
+  };
+  return { port, repoPath, ctx: { config, store, sonar, git: new GitRepo(config), tirionReview: async () => ({ bugs: [] }), log: () => {} } };
 }
 
 test("a scan stores each kind of finding once and leaves the repository alone", async (t) => {

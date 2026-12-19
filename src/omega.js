@@ -54,7 +54,7 @@ export function createRuntime(agents) {
     tools,
     providers: new ProviderRegistry().register(stepPlanner),
     trace: NO_TRACE,
-    maxTurns: 10,
+    maxTurns: 20, // More than the Scanner's steps plus its hand-off.
     // Omega's tool journal refuses to repeat a call that a crash interrupted. Here repeating it is the
     // recovery: every step reads the findings store first and skips what is already done.
     journal: false
