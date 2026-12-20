@@ -57,7 +57,7 @@ async function showStatus({ config, store, runStore }) {
   for (const line of await describeNights({ config, store, runStore })) console.log(line);
 }
 
-function requeue(store, ids) {
+function requeue(config, store, ids) {
   if (ids.length === 0) throw new Error("Usage: npm run requeue -- <finding-id> [<finding-id> ...]");
   // All are checked first, so a typo doesn't leave only some of them requeued.
   const findings = [...new Set(ids)].map((id) => {
@@ -69,7 +69,7 @@ function requeue(store, ids) {
   for (const finding of findings) {
     // After a person steps in, the finding gets its full number of gate attempts again.
     store.transition(finding, "retry", { patch: { failed_gates: 0, pr_number: null }, note: "requeued by hand" });
-    console.log(`${finding.id} will be picked up by the next Fixer run${finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
+    console.log(`${finding.id} will be picked up by the next Fixer run${config.guardrails && finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
   }
 }
 
@@ -79,7 +79,7 @@ async function main([command, ...args]) {
     const store = openStore(config);
     const runStore = await openRunStore(config);
     if (command === "status") await showStatus({ config, store, runStore });
-    else requeue(store, args);
+    else requeue(config, store, args);
     runStore.close();
     store.close();
     return;

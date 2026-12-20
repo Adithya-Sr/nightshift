@@ -38,6 +38,8 @@ export function loadConfig(env = process.env) {
   if (repository && !/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("GITHUB_REPOSITORY must look like owner/name");
   const nightlyAt = text("NIGHTLY_AT", "02:00");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(nightlyAt)) throw new Error("NIGHTLY_AT must be a 24-hour UTC time such as 02:00");
+  const guardrails = text("GUARDRAILS", "TRUE").toUpperCase();
+  if (!["TRUE", "FALSE"].includes(guardrails)) throw new Error("GUARDRAILS must be TRUE or FALSE");
   const riskSeverity = text("RISK_SEVERITY", "CRITICAL").toUpperCase();
   if (!SEVERITIES.includes(riskSeverity)) throw new Error(`RISK_SEVERITY must be one of ${SEVERITIES.join(", ")}`);
   const reviewRuns = Number(text("CODE_REVIEW_RUNS", "10"));
@@ -53,6 +55,7 @@ export function loadConfig(env = process.env) {
     repoPath: repoPath && resolve(ROOT, repoPath),
     baseBranch: text("BASE_BRANCH", "main"),
     nightlyAt,
+    guardrails: guardrails === "TRUE",
     reviewRuns,
     retryLimit,
     pollMs: positive("GATE_POLL_SECONDS", 30) * 1000,
@@ -81,7 +84,8 @@ export function loadConfig(env = process.env) {
     },
     tirion: {
       bin: text("TIRION_BIN", "tirion"),
-      access: text("TIRION_ACCESS"),
+      // Without guardrails nobody is there to approve an edit, so a Tirion that asks first could fix nothing.
+      access: text("TIRION_ACCESS", guardrails === "TRUE" ? "" : "workspace"),
       allowNetwork: text("TIRION_ALLOW_NETWORK"),
       timeoutSeconds: Math.ceil(positive("TIRION_TIMEOUT_MINUTES", 30) * 60)
     },

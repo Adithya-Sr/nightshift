@@ -165,6 +165,16 @@ High-risk findings go straight to `needs_human`, without a Tirion run, branch or
 
 You can fix the problem yourself, or run `npm run requeue -- <finding-id>` to have Tirion prepare a PR. The crew still won't merge that PR, even if its gate passes. The Gatekeeper checks the rule again before every merge.
 
+### Turning the guardrails off
+
+Set `GUARDRAILS=FALSE` in `.env` to let the crew work without you. It then fixes high-risk findings too, and merges them once their quality gate passes. **Nobody reviews those changes, including ones to auth, secrets and configuration.**
+
+The Scanner also puts earlier findings back to work: those held only because they were high risk, and failed fixes with fewer than `RETRY_LIMIT` attempts. So the first night can need one Tirion run for every open finding.
+
+Some things don't change. Nothing is merged without a passing gate, and a finding still goes to a person after `RETRY_LIMIT` failed gates, or if its PR was closed, has merge conflicts or has someone else's commits. Conflicts are more likely with many fixes in one night, because they all start from the same commit. The finding's `risk` is still recorded.
+
+### Limits of the rule
+
 The rule looks at where the problem is, not at which files Tirion ends up changing. A fix for a low-risk finding that also edits an auth file isn't caught. Matching is plain text, so `auth` also matches `author.js`.
 
 ## How findings flow
@@ -176,7 +186,7 @@ Scanner          Fixer                           Gatekeeper
                 │    └──► failed        ├──► needs_human
                 └──────── retry ◄───────┘
 
-  new or retry ── triage: high risk ──► needs_human
+  new or retry ── triage: high risk ──► needs_human     (only with GUARDRAILS=TRUE)
 ```
 
 A finding's id comes from a hash of what identifies it, such as the Sonar issue key or the host, port and service. Seeing it again only updates `last_seen_at`. That includes findings that are already `done`, so a problem that comes back in exactly the same form isn't fixed twice.

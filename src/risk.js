@@ -2,6 +2,10 @@
 export const SEVERITIES = ["INFO", "MINOR", "MAJOR", "CRITICAL", "BLOCKER"];
 const FROM_IMPACT = { INFO: "INFO", LOW: "MINOR", MEDIUM: "MAJOR", HIGH: "CRITICAL", BLOCKER: "BLOCKER" };
 
+/** How the notes of findings start that are held for a person only because they are high risk. */
+export const TRIAGE_NOTE = "triage: high risk";
+export const GATE_PASSED_NOTE = "the gate passed, but this is high risk";
+
 /** The highest of a Sonar issue's old and new severities, or undefined if it has none that is known. */
 export function highestSeverity({ severity, impacts }) {
   const ranks = [severity, ...(impacts ?? []).map((impact) => FROM_IMPACT[impact.severity])].map((name) => SEVERITIES.indexOf(name));

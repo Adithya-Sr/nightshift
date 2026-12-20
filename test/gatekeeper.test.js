@@ -27,7 +27,7 @@ function gatekeeperContext(t, { gate = { result: "WAITING", reason: "r" }, pull 
     }
   };
   const sonar = { pullRequestGate: async () => gate, gateFailureDetail: async () => "new_coverage: 10" };
-  const ctx = { config: { baseBranch: "main", retryLimit, waitMs: 0, risk }, store, sonar, github, log: () => {} };
+  const ctx = { config: { baseBranch: "main", retryLimit, waitMs: 0, risk, guardrails: true }, store, sonar, github, log: () => {} };
   return { ctx, store, id, calls };
 }
 
