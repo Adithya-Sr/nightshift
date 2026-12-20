@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   DurableRunController,
@@ -10,6 +11,7 @@ import { createFixer } from "./agents/fixer.js";
 import { createGatekeeper } from "./agents/gatekeeper.js";
 import { createScanner } from "./agents/scanner.js";
 import { NightLog } from "./night-log.js";
+import { reportFolder } from "./omega-report.js";
 import { NO_TRACE, createRuntime, remainingErrors } from "./omega.js";
 
 const DAY_MS = 86_400_000;
@@ -26,8 +28,8 @@ export class NightController extends DurableRunController {
   #onRunStart;
   #onRunEnd;
 
-  constructor({ agents, store, log, beforePoll = async () => {}, onRunStart = async () => {}, onRunEnd = async () => {} }) {
-    super({ runtime: createRuntime(agents), store, trace: NO_TRACE });
+  constructor({ agents, store, log, trace = NO_TRACE, beforePoll = async () => {}, onRunStart = async () => {}, onRunEnd = async () => {} }) {
+    super({ runtime: createRuntime(agents, trace), store, trace });
     this.#agents = new Map(agents.map(({ spec }) => [spec.id, spec]));
     this.#log = log;
     this.#beforePoll = beforePoll;
@@ -115,6 +117,7 @@ export function createNight(crewCtx, { now = () => new Date(), watch = false } =
     agents: [scanner, createFixer(ctx), createGatekeeper(ctx)],
     store: ctx.runStore,
     log: ctx.log,
+    trace: nightLog.trace,
     onRunStart: ({ metadata }) => nightLog.agentStarted(metadata.night),
     onRunEnd: async () => {
       ctx.updateReport?.();
@@ -177,9 +180,11 @@ export async function describeNights(ctx) {
   const chain = runs.filter(({ metadata }) => metadata?.night === night).map(({ agent, status }) => `${agent.id} ${status}`);
   const now = new Date();
   const schedule = await nightlySchedule(ctx, now, false);
+  const omegaReport = night === undefined ? undefined : join(ctx.config.omegaReportsDir, reportFolder(night), "report.md");
   return [
     night === undefined ? "No night has run yet." : `${night}: ${chain.join(" -> ")}`,
     ...(ctx.store.getScanState(`night:${night}`) === undefined ? [] : [`Summary: ${join(ctx.config.runsDir, night, "summary.md")}`]),
+    ...(omegaReport !== undefined && existsSync(omegaReport) ? [`Omega report: ${omegaReport}`] : []),
     schedule === undefined
       ? "Nothing is scheduled until you run npm start."
       : `Next night: ${omegaDurableTaskScheduleDueState(schedule, now.toISOString()).nextRunAt} (while npm start is running)`

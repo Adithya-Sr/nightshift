@@ -11,8 +11,11 @@ const requeueCommand = (problems) => `\`\`\`powershell\nnpm run requeue -- ${pro
 const item = (problem, reason) => `- [ ] ${line(problem.title).replace(/\.$/, "")}, ${place(problem)} (\`${problem.id}\`)${reason ? `: ${short(reason)}` : ""}`;
 const list = (problems, reasonOf = () => undefined) => problems.map((problem) => item(problem, reasonOf(problem))).join("\n");
 
+/** How many findings reached a status during the night. */
+export const reached = (transitions, status) => new Set(transitions.filter(({ to_status: to }) => to === status).map(({ finding_id: id }) => id)).size;
+
 /** What a person has to do, most useful first, as [title, ...markdown]. Problems with one cause are one task. */
-function buildTasks({ open, errors, running }) {
+export function buildTasks({ open, errors, running }) {
   const having = (...statuses) => byImportance(open.filter(({ finding }) => statuses.includes(finding.status)));
   const reason = ({ note }) => note.replace(/^triage: high risk, /, "");
   const tasks = [];
@@ -78,7 +81,6 @@ function changesTable(transitions, problems) {
  * that is open now, because a problem left from an earlier night still needs someone.
  */
 export function renderNightSummary({ night, running, startedAt, at, agents, transitions, open, closed, errors, checks }) {
-  const reached = (status) => new Set(transitions.filter(({ to_status: to }) => to === status).map(({ finding_id: id }) => id)).size;
   const failedAgent = !running && agents.at(-1)?.endsWith(" failed");
   const state = running ? "Not finished" : failedAgent ? "Stopped, because an agent failed" : "Finished";
   const tasks = buildTasks({ open, errors, running });
@@ -94,10 +96,10 @@ export function renderNightSummary({ night, running, startedAt, at, agents, tran
     [
       "| This night | Problems |",
       "|---|---|",
-      `| Newly found | ${reached("new")} |`,
-      `| Fixed and merged | ${reached("done")} |`,
-      `| Fix failed | ${reached("failed")} |`,
-      `| Sent to you | ${reached("needs_human")} |`,
+      `| Newly found | ${reached(transitions, "new")} |`,
+      `| Fixed and merged | ${reached(transitions, "done")} |`,
+      `| Fix failed | ${reached(transitions, "failed")} |`,
+      `| Sent to you | ${reached(transitions, "needs_human")} |`,
       `| **Open now, from all nights** | **${open.length}** |`
     ].join("\n"),
     "## What to do"

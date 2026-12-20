@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { riskReasons } from "../risk.js";
 
@@ -93,7 +94,7 @@ export function createGatekeeper({ config, store, sonar, github, log }) {
   const lastProgress = () =>
     Math.max(startedAt, Date.parse(store.getScanState("last_run")?.at ?? 0), Date.parse(store.lastTransitionAt() ?? 0));
 
-  const toFixer = (errors, findings, reason) => ({ errors, handoff: { agent: "fixer", reason: `${findings} ${reason}`, payload: { findings } } });
+  const toFixer = (errors, findings, reason) => ({ errors, handoff: { agent: "fixer", reason, payload: { findings } } });
 
   return crewAgent({
     id: "gatekeeper",
@@ -108,16 +109,16 @@ export function createGatekeeper({ config, store, sonar, github, log }) {
           for (;;) {
             const errors = await pollAll();
             const toRetry = store.list("new", "retry").length;
-            if (toRetry > 0) return toFixer(errors, toRetry, "finding(s) need another fix");
+            if (toRetry > 0) return toFixer(errors, toRetry, `${count(toRetry, "finding")} to fix again`);
             const open = store.list("in_progress", "pending_gate");
-            if (open.length === 0) return { errors };
+            if (open.length === 0) return { errors, summary: "Every fix it was waiting for is settled." };
             if (Date.now() - lastProgress() >= config.waitMs) {
               log(`gatekeeper: stopping with ${open.length} finding(s) still open; the next night resumes them`);
-              return { errors };
+              return { errors, summary: `Stopped waiting with ${count(open.length, "finding")} still open. The next night resumes.` };
             }
             await sleep(config.pollMs);
             const interrupted = store.list("in_progress").length;
-            if (interrupted > 0) return toFixer(errors, interrupted, "interrupted fix(es) to resume");
+            if (interrupted > 0) return toFixer(errors, interrupted, `${count(interrupted, "interrupted fix", "interrupted fixes")} to resume`);
           }
         }
       }

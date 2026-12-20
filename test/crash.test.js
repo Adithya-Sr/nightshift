@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SqliteDurableRunStore } from "@future-agi/omega-core";
+import { reportFolder } from "../src/omega-report.js";
 import { FindingsStore } from "../src/store.js";
 import { GIT_ENV, createRepo, git, tempDir } from "./helpers.js";
 
@@ -147,6 +148,12 @@ async function crashAndResume(t, killAfter) {
   assert.match(summary, /\*\*Status:\*\* Finished/, where);
   assert.match(summary, /new → in_progress → pending_gate → retry → in_progress → pending_gate → done/, where);
   assert.equal(readFileSync(join(nightDir, "findings", `${findings[0].id}.log`), "utf8").trim().split("\n").length, history.length, where);
+  // So does Omega's report. Its logs stay readable even if a kill cut off a write.
+  const folder = reportFolder(runs[0].metadata.night);
+  const report = readFileSync(join(dir, "omega-reports", folder, "report.md"), "utf8");
+  assert.match(report, /· Finished/, where);
+  assert.match(report, /with 4 hand-offs between agents/, where);
+  assert.ok(JSON.parse(readFileSync(join(dir, "omega-reports", folder, "omega-logs", "trace.json"), "utf8")).length > 50, where);
   return killedAfter;
 }
 

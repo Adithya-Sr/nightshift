@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.js";
 import { rebuildLifecycleLogs } from "../src/log.js";
 import { createNight, describeNights } from "../src/night.js";
 import { noChangesReason, wasEditRefused } from "../src/tirion.js";
-import { pendingFinding, tempDir, tempStore } from "./helpers.js";
+import { mortal, pendingFinding, tempDir, tempStore } from "./helpers.js";
 
 const HEAD = "a".repeat(40);
 const issue = (key, more = {}) => ({ key, severity: "MAJOR", message: `Problem ${key}`, component: "p:src/app.js", line: 3, ...more });
@@ -109,8 +109,10 @@ test("an interrupted night says so, then continues in the same folder", async (t
     await new Promise(() => {});
   };
   const at = { now: () => new Date(state.now) };
-  void createNight({ ...ctx, tirion }, at).runNow();
+  const { store: runStore, kill } = mortal(ctx.runStore);
+  void createNight({ ...ctx, tirion, runStore }, at).runNow();
   while (!started) await new Promise((resolve) => setTimeout(resolve, 5));
+  kill();
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.match(read("night-20260301T120000Z", "summary.md"), /Not finished[\s\S]*`npm run night` continues it/);
 

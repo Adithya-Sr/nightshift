@@ -4,7 +4,7 @@ import { InMemoryDurableRunStore } from "@future-agi/omega-core";
 import { loadConfig } from "../src/config.js";
 import { NightController, createNight, describeNights } from "../src/night.js";
 import { crewAgent, runAlone } from "../src/omega.js";
-import { tempDir, tempStore } from "./helpers.js";
+import { mortal, tempDir, tempStore } from "./helpers.js";
 
 const HEAD = "a".repeat(40);
 const ignore = () => {};
@@ -156,9 +156,11 @@ test("a Fixer killed mid-fix settles that finding before any new one, in the sam
     prompts.push(prompt);
     if (prompts.length === 1) await new Promise(ignore);
   };
-  const { ctx, night, runs } = crew(t, { issues: [issue("I1"), issue("I2")], gates: ["PASS", "PASS"], tirion });
-  void night.runNow();
+  const { ctx, runs } = crew(t, { issues: [issue("I1"), issue("I2")], gates: ["PASS", "PASS"], tirion });
+  const { store: runStore, kill } = mortal(ctx.runStore);
+  void createNight({ ...ctx, runStore }).runNow();
   while (prompts.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  kill();
   await new Promise((resolve) => setTimeout(resolve, 5));
 
   await createNight(ctx).runNow();

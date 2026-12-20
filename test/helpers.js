@@ -33,6 +33,22 @@ export function tempStore(t, options) {
   return store;
 }
 
+/**
+ * Stands in for a crew that gets killed inside this process. After `kill()`, nothing it asks of the run store
+ * ever answers, so it can't take its run back from the crew that replaces it. `runStore` itself keeps working.
+ */
+export function mortal(runStore) {
+  let dead = false;
+  const store = new Proxy(runStore, {
+    get(target, name) {
+      const value = target[name];
+      if (typeof value !== "function") return value;
+      return (...args) => (dead ? new Promise(() => {}) : value.apply(target, args));
+    }
+  });
+  return { store, kill: () => (dead = true) };
+}
+
 /** A target repository with a bare origin and the given files on main. */
 export function createRepo(dir, files) {
   const origin = join(dir, "origin.git");

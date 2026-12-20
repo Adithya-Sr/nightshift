@@ -6,7 +6,7 @@ process.env.OMEGA_TELEMETRY = "0";
 
 const HANDOFF_TOOL = "omega_handoff";
 
-/** Omega's run store is the record of each night. Traces would only repeat it. */
+/** For agents that run outside a night, which have no folder to keep a trace in. */
 export const NO_TRACE = { record() {} };
 
 /**
@@ -47,13 +47,13 @@ export function crewAgent({ id, name, instructions, handoffs, steps }) {
   });
 }
 
-export function createRuntime(agents) {
+export function createRuntime(agents, trace = NO_TRACE) {
   const tools = new ToolRegistry();
   for (const definition of agents.flatMap((item) => item.tools)) tools.register(definition);
   return new OmegaRuntime({
     tools,
     providers: new ProviderRegistry().register(stepPlanner),
-    trace: NO_TRACE,
+    trace,
     maxTurns: 20, // More than the Scanner's steps plus its hand-off.
     // Omega's tool journal refuses to repeat a call that a crash interrupted. Here repeating it is the
     // recovery: every step reads the findings store first and skips what is already done.

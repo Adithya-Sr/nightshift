@@ -1,8 +1,9 @@
 import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { replaceFile, writeNightFindingLogs } from "./log.js";
 import { collectProblems, readChecks } from "./main-report.js";
-import { renderNightSummary } from "./night-summary.js";
+import { buildTasks, reached, renderNightSummary } from "./night-summary.js";
+import { OmegaReports, reportFolder } from "./omega-report.js";
 import { remainingErrors } from "./omega.js";
 
 /**
@@ -10,6 +11,7 @@ import { remainingErrors } from "./omega.js";
  *   summary.md     what happened and what is left for a person to do
  *   run.log        every line the crew printed during the night
  *   findings/      one log per finding that changed, with only this night's changes
+ * Omega's own report and logs of the night go to omega-reports/, see omega-report.js.
  * A night that was cut off continues in the same folder. Failing to write here never stops the crew.
  */
 export class NightLog {
@@ -18,12 +20,20 @@ export class NightLog {
   #runStore;
   #print;
   #night;
+  #omegaReports;
+  #omegaReport; // The path of the last report, if it could be written.
 
   constructor({ config, store, runStore, log }) {
+    this.#omegaReports = new OmegaReports({ reportsDir: config.omegaReportsDir, log });
     this.#config = config;
     this.#store = store;
     this.#runStore = runStore;
     this.#print = log;
+  }
+
+  /** The trace sink for Omega's runtime and run controller. */
+  get trace() {
+    return this.#omegaReports.trace;
   }
 
   #dir() {
@@ -49,6 +59,7 @@ export class NightLog {
     }
     this.#store.setScanState("open_night", night);
     this.#night = night;
+    await this.#omegaReports.open(night);
     await this.#write();
   }
 
@@ -57,6 +68,7 @@ export class NightLog {
     const night = this.#store.getScanState("open_night") ?? undefined;
     if (night === undefined) return;
     this.#night = night;
+    await this.#omegaReports.open(night);
     await this.agentFinished();
   }
 
@@ -65,6 +77,8 @@ export class NightLog {
     const finished = await this.#write();
     if (!finished) return;
     this.log(`summary: see ${join(this.#dir(), "summary.md")}`);
+    if (this.#omegaReport !== undefined) this.log(`omega: report at ${this.#omegaReport}`);
+    this.#omegaReports.close();
     this.#store.setScanState("open_night", null);
     this.#night = undefined;
   }
@@ -77,6 +91,24 @@ export class NightLog {
     try {
       const { startedAt, afterSeq } = this.#store.getScanState(`night:${night}`);
       const transitions = this.#store.transitionsAfter(afterSeq);
+      const problems = collectProblems(this.#store);
+      const errors = remainingErrors(runs);
+      // First, because it handles its own errors: one folder that can't be written doesn't cost the other.
+      this.#omegaReport = await this.#omegaReports.write({
+        night,
+        runs,
+        running,
+        outcome: {
+          found: reached(transitions, "new"),
+          merged: reached(transitions, "done"),
+          failed: reached(transitions, "failed"),
+          sentToYou: reached(transitions, "needs_human"),
+          open: problems.open.length
+        },
+        tasks: buildTasks({ open: problems.open, errors, running }).map(([title]) => title),
+        summaryPath: relative(join(this.#config.omegaReportsDir, reportFolder(night)), join(this.#dir(), "summary.md")).replaceAll("\\", "/")
+      });
+
       mkdirSync(this.#dir(), { recursive: true });
       writeNightFindingLogs(join(this.#dir(), "findings"), transitions);
       const summary = renderNightSummary({
@@ -86,8 +118,8 @@ export class NightLog {
         at: new Date().toISOString(),
         agents: runs.map(({ agent, status }) => `${agent.id} ${status}`),
         transitions,
-        ...collectProblems(this.#store),
-        errors: remainingErrors(runs),
+        ...problems,
+        errors,
         checks: readChecks(this.#store)
       });
       replaceFile(join(this.#dir(), "summary.md"), summary);
