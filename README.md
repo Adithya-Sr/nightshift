@@ -49,6 +49,7 @@ nightly schedule ─► durable run: scanner ─► durable run: fixer ◄─►
 | Agents | Three `agent()` specs. Each lists its tools and the agents it may hand over to. | `src/agents/` |
 | Hand-offs | An agent calls Omega's `omega_handoff` tool, which refuses any target the agent doesn't list. | `src/omega.js` |
 | Record | Every run and hand-off is stored in `.nightshift/omega-runs.sqlite`. | |
+| Trace | Omega's `FileTraceSink` logs every event of a night. The [night's Omega report](#omegas-report-of-every-night) is built from it and the run records. | `src/omega-report.js` |
 
 Two parts are this project's own code:
 
@@ -103,6 +104,24 @@ runs/
 The summary is updated after every agent. A night that was interrupted says so, and continues in the same folder. The other commands, such as `npm run fixer`, don't create a folder, but their changes are in `history/`. Old folders are never deleted.
 
 The code is in `src/night-log.js` and `src/night-summary.js`.
+
+## Omega's report of every night
+
+Each night also gets a report told from Omega's own data, in a folder named after its date and time:
+
+```
+omega-reports/
+  2026-12-19_20-30-00_UTC/
+    report.md                  the story of the night, with a diagram of the hand-offs
+    omega-logs/
+      timeline.log             everything Omega did, one line per event
+      trace.json               the same events in full, written live by Omega's FileTraceSink
+      runs.json                Omega's durable run records: steps, hand-offs and checkpoints
+```
+
+The agents, steps, times, hand-offs and crash recoveries in `report.md` come from Omega's run records and trace. How many bugs were found, fixed or sent to you comes from the findings store, because Omega doesn't know about bugs. An interrupted night continues in the same folder.
+
+The diagram is in Mermaid, which GitHub draws and a plain text editor shows as text. The folder stays on this computer, because it can mention problems that aren't fixed yet. The code is in `src/omega-report.js`.
 
 ## The main report
 

@@ -49,6 +49,7 @@ export function loadConfig(env = process.env) {
     dataDir: join(home, ".nightshift"),
     runsDir: join(home, "runs"),
     reportsDir: join(home, "reports"),
+    omegaReportsDir: join(home, "omega-reports"),
     repoPath: repoPath && resolve(ROOT, repoPath),
     baseBranch: text("BASE_BRANCH", "main"),
     nightlyAt,

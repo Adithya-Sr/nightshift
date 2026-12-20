@@ -1,5 +1,6 @@
 import { reviewCodebase } from "../code-review.js";
 import { detectFlakyTests } from "../flaky.js";
+import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { diffScan, scanPorts } from "../portscan.js";
 import { reportPullRequests } from "../pr-reports.js";
@@ -25,7 +26,7 @@ export function createScanner(ctx) {
     run: async () => {
       const finish = (check) => {
         store.setScanState(`check_${id}`, check);
-        return {};
+        return { summary: check.note, skipped: check.skipped ?? false };
       };
       const add = (finding) => {
         const result = store.addFinding(finding);
@@ -76,7 +77,7 @@ export function createScanner(ctx) {
         description: "Clear anything a scan that never finished left behind.",
         run: async () => {
           store.startScan();
-          return {};
+          return { summary: "Ready for a new scan." };
         }
       },
       source(
@@ -188,9 +189,9 @@ export function createScanner(ctx) {
           const toFix = store.list("new", "retry", "in_progress").length;
           const toGate = store.list("pending_gate").length;
           log(`scanner: finished, ${toFix} finding(s) to fix, ${toGate} waiting for the quality gate`);
-          if (toFix > 0) return { errors, handoff: { agent: "fixer", reason: `${toFix} finding(s) to fix`, payload: { findings: toFix } } };
-          if (toGate > 0) return { errors, handoff: { agent: "gatekeeper", reason: `${toGate} finding(s) waiting for the quality gate`, payload: { findings: toGate } } };
-          return { errors };
+          if (toFix > 0) return { errors, handoff: { agent: "fixer", reason: `${count(toFix, "finding")} to fix`, payload: { findings: toFix } } };
+          if (toGate > 0) return { errors, handoff: { agent: "gatekeeper", reason: `${count(toGate, "finding")} waiting for the quality gate`, payload: { findings: toGate } } };
+          return { errors, summary: "Nothing to fix or to check." };
         }
       }
     ]

@@ -1,4 +1,5 @@
 import { setUpWorktree } from "../flaky.js";
+import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { buildPrompt } from "../prompts.js";
 import { riskReasons } from "../risk.js";
@@ -114,8 +115,8 @@ export function createFixer({ config, store, git, tirion, log }) {
           }
           // Interrupted fixes go along too: the Gatekeeper waits a moment, then hands them back.
           const open = store.list("pending_gate", "in_progress").length;
-          if (open === 0) return { errors };
-          return { errors, handoff: { agent: "gatekeeper", reason: `${open} finding(s) waiting for the quality gate`, payload: { findings: open } } };
+          if (open === 0) return { errors, summary: "No fix is ready for the quality gate." };
+          return { errors, handoff: { agent: "gatekeeper", reason: `${count(open, "finding")} waiting for the quality gate`, payload: { findings: open } } };
         }
       }
     ]
