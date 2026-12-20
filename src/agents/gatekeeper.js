@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
-import { riskReasons } from "../risk.js";
+import { GATE_PASSED_NOTE, riskReasons } from "../risk.js";
 
 /**
  * Polls each `pending_gate` finding's PR until every gate settles, a finding needs the Fixer again, or
@@ -16,7 +16,8 @@ export function createGatekeeper({ config, store, sonar, github, log }) {
   };
 
   // Checked again here, so a finding claimed before the rule existed or was tightened isn't merged either.
-  const isHighRisk = (finding) => finding.risk === "high" || riskReasons(finding, config.risk).length > 0;
+  // GUARDRAILS=FALSE lifts this, but never the quality gate.
+  const needsReview = (finding) => config.guardrails && (finding.risk === "high" || riskReasons(finding, config.risk).length > 0);
 
   // Finds or opens the PR and saves its number. A crash between the two is safe: the next poll finds it.
   const ensurePullRequest = async (finding) => {
@@ -28,7 +29,7 @@ export function createGatekeeper({ config, store, sonar, github, log }) {
         base: config.baseBranch,
         title: `Fix ${finding.id}`,
         body: `Automated fix for night shift finding \`${finding.id}\`. ${
-          isHighRisk(finding) ? "It is high risk, so a person has to review and merge it." : "It merges only after the SonarQube Cloud quality gate passes."
+          needsReview(finding) ? "It is high risk, so a person has to review and merge it." : "It merges only after the SonarQube Cloud quality gate passes."
         }`
       }));
     return store.update(finding.id, { pr_number: pull.number });
@@ -59,7 +60,7 @@ export function createGatekeeper({ config, store, sonar, github, log }) {
     store.savePoll(finding, gate.result);
     if (gate.result === "PASS") {
       if (pull.mergeable_state === "dirty") return needsHuman(finding, `the gate passed, but ${label} has merge conflicts`);
-      if (isHighRisk(finding)) return needsHuman(finding, `the gate passed, but this is high risk: review and merge ${label} yourself`, { risk: "high" });
+      if (needsReview(finding)) return needsHuman(finding, `${GATE_PASSED_NOTE}: review and merge ${label} yourself`, { risk: "high" });
       await github.mergePullRequest(pull.number, finding.head_sha);
       store.transition(finding, "done", { note: `gate passed, ${label} merged` });
       log(`gatekeeper: ${finding.id} passed and was merged`);

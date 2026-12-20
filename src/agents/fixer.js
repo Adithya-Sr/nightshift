@@ -2,7 +2,7 @@ import { setUpWorktree } from "../flaky.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { buildPrompt } from "../prompts.js";
-import { riskReasons } from "../risk.js";
+import { TRIAGE_NOTE, riskReasons } from "../risk.js";
 import { noChangesReason } from "../tirion.js";
 
 /** The fix itself didn't work, as opposed to git or the network being unavailable. */
@@ -20,15 +20,21 @@ export function createFixer({ config, store, git, tirion, log }) {
   /**
    * The triage decision, made before a finding is claimed. Returns whether the Fixer may work on it;
    * a high-risk finding goes to a human instead. One that is already marked high risk was requeued by a
-   * person, so it may be fixed, but the Gatekeeper still won't merge it.
+   * person, so it may be fixed, but the Gatekeeper still won't merge it. With GUARDRAILS=FALSE nothing is held.
    */
   const triage = (finding) => {
+    if (!config.guardrails) return true;
     const reasons = riskReasons(finding, config.risk);
     if (reasons.length === 0 || finding.risk === "high") return true;
-    const note = `triage: high risk, ${reasons.join("; ")}`;
+    const note = `${TRIAGE_NOTE}, ${reasons.join("; ")}`;
     store.transition(finding, "needs_human", { patch: { risk: "high" }, note });
     log(`fixer: ${finding.id} needs a human, ${note}`);
     return false;
+  };
+
+  const claimNote = (risk) => {
+    if (risk === "low") return "triage: low risk";
+    return config.guardrails ? `${TRIAGE_NOTE}, requeued by a person, won't be merged automatically` : `${TRIAGE_NOTE}, but guardrails are off`;
   };
 
   // Runs one attempt of a finding that is already stored as in_progress.
@@ -105,11 +111,11 @@ export function createFixer({ config, store, git, tirion, log }) {
           // Everything is triaged before the first fix, so a long Tirion run doesn't delay telling a human.
           const safe = store.list("new", "retry").filter(triage);
           for (const ready of safe) {
-            const risk = ready.risk ?? "low";
+            const risk = ready.risk === "high" || riskReasons(ready, config.risk).length > 0 ? "high" : "low";
             // The checkpoint: stored before any git or Tirion work starts.
             const claimed = store.transition(ready, "in_progress", {
               patch: { risk, attempt: ready.attempt + 1, branch: ready.id, base_sha: null, head_sha: null },
-              note: risk === "high" ? "triage: high risk, requeued by a person, won't be merged automatically" : "triage: low risk"
+              note: claimNote(risk)
             });
             errors.push(...(await guarded(claimed, () => attempt(claimed))));
           }

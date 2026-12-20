@@ -1,5 +1,6 @@
 import { reviewCodebase } from "../code-review.js";
 import { detectFlakyTests } from "../flaky.js";
+import { releaseHeldFindings } from "../guardrails.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { diffScan, scanPorts } from "../portscan.js";
@@ -180,6 +181,16 @@ export function createScanner(ctx) {
           return { note: "finished.", errors };
         }
       ),
+      ...(config.guardrails
+        ? []
+        : [
+            {
+              // After every source, so findings that are gone by now aren't released.
+              id: "release_held_findings",
+              description: "Guardrails are off: put findings held for a person, and failed fixes with attempts left, back to work.",
+              run: async () => ({ summary: `Guardrails are off. Released ${count(releaseHeldFindings(ctx), "held finding")}.` })
+            }
+          ]),
       {
         // Last on purpose. A crash before this keeps the old baseline, so no change goes unreported.
         id: "save_baseline",

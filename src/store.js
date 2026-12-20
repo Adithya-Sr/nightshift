@@ -10,7 +10,7 @@ const ALLOWED = {
   in_progress: ["pending_gate", "failed"],
   pending_gate: ["done", "retry", "needs_human"],
   failed: ["retry"],
-  needs_human: ["retry"],
+  needs_human: ["retry", "pending_gate"],
   done: []
 };
 

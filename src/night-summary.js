@@ -50,7 +50,7 @@ export function buildTasks({ open, errors, running }) {
   add(
     risky,
     (n) => `Decide on ${count(n, "risky problem")}`,
-    "The crew doesn't fix these by itself. `reports/main.md` explains each one. Fix it yourself, or have Tirion prepare a pull request for you to review: `npm run requeue -- <id>`, then `npm run night`.",
+    "The crew doesn't fix these by itself. `reports/main.md` explains each one. Fix it yourself, or have Tirion prepare a pull request for you to review: `npm run requeue -- <id>`, then `npm run night`. To let the crew fix and merge all of them without you, set `GUARDRAILS=FALSE` in `.env`.",
     list(risky, reason)
   );
 
