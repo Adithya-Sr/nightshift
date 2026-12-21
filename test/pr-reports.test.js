@@ -122,7 +122,7 @@ test("a report lists Sonar's and Tirion's bugs in detail, worst kind first", asy
 
   assert.deepEqual(await reportPullRequests(ctx), { errors: [] });
   const text = report(1);
-  assert.deepEqual([...text.matchAll(/^### (.*)$/gm)].map(([, heading]) => heading), [
+  assert.deepEqual([...text.matchAll(/^### (\d.*)$/gm)].map(([, heading]) => heading), [
     "1. Injection",
     "2. Check this query",
     "3. Total ignores quantity",
@@ -134,6 +134,10 @@ test("a report lists Sonar's and Tirion's bugs in detail, worst kind first", asy
     assert.ok(text.includes(part), part);
   }
   assert.doesNotMatch(text, /incomplete/);
+  assert.equal(text.split("It leaks.").length, 2, "a rule that two issues break is explained once");
+  assert.equal(text.split("rule [`js:S2095`](#rule-jss2095), Close resources").length, 3, "and linked from both");
+  assert.match(text, /## What was checked[\s\S]*\n## Rules\n[\s\S]*\n### Rule js:S2095\n\n\*\*Close resources\*\*\n\n#### Why it matters\n\nIt leaks\./);
+  assert.match(text, /rule `external:x`\n/, "a rule without guidance has nothing to link to");
 
   assert.equal(reviews.length, 1);
   assert.deepEqual([reviews[0].code.replaceAll("\r\n", "\n"), reviews[0].named], [CODE, true]);

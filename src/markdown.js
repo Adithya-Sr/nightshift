@@ -70,8 +70,48 @@ function totals(problems) {
   return `${count(problems.length, "problem")} found: ${perKind.map(([kind, total]) => `${kind.toLowerCase()} ${total}`).join(", ")}.`;
 }
 
-/** The full section for one problem. Reports on the base branch also give it an `id` and a `status`. */
-function details(p, index) {
+const table = (head, rows) => [`| ${head.join(" | ")} |`, `|${head.map(() => "---|").join("")}`, ...rows.map((row) => `| ${row.join(" | ")} |`)].join("\n");
+
+// The sections of a Sonar problem that explain its rule. They're the same for every problem that breaks it.
+const RULE_NAME = "The rule it breaks";
+const RULE_SECTIONS = [RULE_NAME, "About this rule", "Why it matters", "How to judge it", "How to fix it"];
+const isAboutRule = ({ source, rule }, [heading]) => source === "SonarQube Cloud" && Boolean(rule) && RULE_SECTIONS.includes(heading);
+
+/** Each rule with guidance, in the order of the problems, as key -> sections. */
+function collectRules(problems) {
+  const rules = new Map();
+  for (const p of problems) {
+    const about = p.sections.filter((section) => isAboutRule(p, section));
+    if (about.length > 0 && !rules.has(p.rule)) rules.set(p.rule, about);
+  }
+  return rules;
+}
+
+const ruleHeading = (key) => `Rule ${line(key)}`;
+/** The anchor that GitHub and VS Code give a heading. */
+const anchor = (heading) => heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+
+function ruleReference({ rule }, rules) {
+  if (!rule) return "";
+  if (!rules.has(rule)) return `, rule \`${rule}\``;
+  const name = rules.get(rule).find(([heading]) => heading === RULE_NAME)?.[1];
+  return `, rule [\`${rule}\`](#${anchor(ruleHeading(rule))})${name ? `, ${line(name)}` : ""}`;
+}
+
+function rulesSection(rules) {
+  if (rules.size === 0) return [];
+  const explained = [...rules].flatMap(([key, sections]) => [
+    `### ${ruleHeading(key)}`,
+    ...sections.flatMap(([heading, body]) => (heading === RULE_NAME ? [`**${body}**`] : [`#### ${heading}`, body]))
+  ]);
+  return ["## Rules", "What SonarQube Cloud says about each rule that is broken above.", ...explained];
+}
+
+/**
+ * The full section for one problem. Reports on the base branch also give it an `id` and a `status`. What Sonar says
+ * about its rule is only linked, because `rules` are explained once at the end.
+ */
+function details(p, index, rules) {
   return [
     `### ${index + 1}. ${line(p.title)}`,
     [
@@ -79,12 +119,12 @@ function details(p, index) {
       `- **Type:** ${p.kind}`,
       `- **Severity:** ${p.severity ?? "not rated"}`,
       `- **Where:** ${place(p)}`,
-      `- **Found by:** ${p.source}${p.rule ? `, rule \`${p.rule}\`` : ""}`,
+      `- **Found by:** ${p.source}${ruleReference(p, rules)}`,
       ...(p.id ? [`- **Finding:** \`${p.id}\``] : []),
       ...(p.url ? [`- **Link:** ${p.url}`] : [])
     ].join("\n"),
     ...(p.code ? [p.code] : []),
-    ...p.sections.flatMap(([heading, body]) => [`#### ${heading}`, body])
+    ...p.sections.filter((section) => !isAboutRule(p, section)).flatMap(([heading, body]) => [`#### ${heading}`, body])
   ];
 }
 
@@ -97,8 +137,9 @@ const whatWasChecked = (checks) => ["## What was checked", checks.map(({ name, n
  */
 export function renderMainReport({ repository, branch, scannedAt, at, checks, open, closed }) {
   const sorted = byImportance(open);
+  const rules = collectRules(sorted);
   const unfinished = checks.filter(({ complete, skipped }) => !complete && !skipped);
-  const needsYou = sorted.filter(({ status }) => status.startsWith("Needs you")).length;
+  const needsYou = sorted.filter(({ status }) => /^(Needs you|Waiting for your approval)/.test(status)).length;
   const parts = [
     `# Bugs in ${branch}`,
     [`- **Repository:** ${line(repository)}`, `- **Last scan:** ${scannedAt}`, `- **Report written:** ${at}`].join("\n")
@@ -118,7 +159,7 @@ export function renderMainReport({ repository, branch, scannedAt, at, checks, op
         ...sorted.map((p, index) => `| ${index + 1} | ${p.kind} | ${p.severity ?? "not rated"} | ${line(p.title)} | ${cell(p)} | ${line(p.status.split(": ")[0])} |`)
       ].join("\n"),
       "## Details",
-      ...sorted.flatMap(details)
+      ...sorted.flatMap((problem, index) => details(problem, index, rules))
     );
   }
   if (closed.length > 0) {
@@ -127,7 +168,7 @@ export function renderMainReport({ repository, branch, scannedAt, at, checks, op
       ["| Problem | Where | What happened |", "|---|---|---|", ...byImportance(closed).map((p) => `| ${line(p.title)} | ${cell(p)} | ${line(p.status)} |`)].join("\n")
     );
   }
-  parts.push(...whatWasChecked(checks));
+  parts.push(...whatWasChecked(checks), ...rulesSection(rules));
   return `${parts.join("\n\n")}\n`;
 }
 
@@ -139,6 +180,7 @@ export function renderMainReport({ repository, branch, scannedAt, at, checks, op
  */
 export function renderReport({ pull, repository, summary, checks, problems, fixes, at }) {
   const sorted = byImportance(problems);
+  const rules = collectRules(sorted);
   const incomplete = checks.filter(({ complete }) => !complete);
   const state = pull.merged_at ? "merged" : pull.state;
 
@@ -169,11 +211,11 @@ export function renderReport({ pull, repository, summary, checks, problems, fixe
         ...sorted.map((p, index) => `| ${index + 1} | ${p.kind} | ${p.severity ?? "not rated"} | ${line(p.title)} | ${cell(p)} | ${p.source} |`)
       ].join("\n"),
       "## Details",
-      ...sorted.flatMap(details)
+      ...sorted.flatMap((problem, index) => details(problem, index, rules))
     );
   }
-  parts.push(...whatWasChecked(checks));
+  parts.push(...whatWasChecked(checks), ...rulesSection(rules));
   return `${parts.join("\n\n")}\n`;
 }
 
-export { byImportance, cell, count, line, place, prose, whatWasChecked };
+export { byImportance, cell, count, line, place, prose, table, whatWasChecked };

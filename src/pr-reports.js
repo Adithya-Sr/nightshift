@@ -20,8 +20,8 @@ const IDLE = ["new", "retry", "failed", "needs_human"];
  * Tirion reviews a commit once: its answer is saved before anything else, so neither a crash nor an unchanged PR
  * costs a second run. Sonar is asked every time, because an issue can be resolved without a commit.
  */
-export async function reportPullRequests({ config, store, sonar, github, git, tirionReview, log }) {
-  const startedAt = new Date();
+export async function reportPullRequests({ config, store, sonar, github, git, tirionReview, log, now = () => new Date() }) {
+  const startedAt = now();
   const saved = store.getScanState("pr_reports_since");
   // The limit stops a closed PR that can never be checked from being retried forever.
   const since = saved === undefined ? undefined : new Date(Math.max(Date.parse(saved), startedAt.getTime() - MAX_LOOKBACK_DAYS * DAY_MS));
@@ -105,7 +105,7 @@ export async function reportPullRequests({ config, store, sonar, github, git, ti
         dir = await git.addWorktree(`pr-${pull.number}`, sha);
         const diffFile = await git.writeDiff(dir, pull.base.sha, sha);
         log(`scanner: PR #${pull.number}, Tirion is reviewing ${sha.slice(0, 12)}`);
-        review = await tirionReview(buildReviewPrompt(pull, diffFile, { known, others, flaky: knownFlakyTests(store) }), REVIEW_SCHEMA, dir);
+        review = await tirionReview(buildReviewPrompt(pull, diffFile, { known, others, flaky: knownFlakyTests(store) }), REVIEW_SCHEMA, dir, `review of PR #${pull.number}`);
         store.saveReview(pull.number, sha, review);
       } finally {
         if (dir !== undefined) await git.removeWorktree(dir);

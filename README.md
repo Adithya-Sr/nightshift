@@ -27,19 +27,34 @@ npm start               # every night from here on
 | `npm run reports` | Only the pull request reports |
 | `npm run status` | List the findings, the latest night's chain of agents, and the next night |
 | `npm run requeue -- <finding-id> ...` | Send one or more `failed` or `needs_human` findings back to the Fixer |
+| `npm run approve -- <finding-id>` | Merge the pull request of a high-risk fix that [waits for your approval](#approving-high-risk-fixes) |
+| `npm run reject -- <finding-id> [reason]` | Turn it down. It becomes `needs_human` |
 | `npm test` | Run the tests. The crash test takes several minutes. |
 
-Only one crew runs at a time. While `npm start` is running, the other commands exit with a message, except `status` and `requeue`. The one-off commands exit with code 1 if a problem was left at the end, such as an API being unreachable.
+Only one crew runs at a time. While `npm start` is running, the other commands exit with a message, except `status`, `requeue`, `approve` and `reject`. The one-off commands exit with code 1 if a problem was left at the end, such as an API being unreachable.
 
 There is no cron job, but `npm start` only works while its process and the computer are running. Use whatever keeps services alive on your system, such as systemd, pm2, or a Windows Task Scheduler task that runs at log-on. If it was down at `NIGHTLY_AT`, it runs that night as soon as it's back. If it missed several nights, it runs only the latest.
 
 **Before the first unattended run**, know that each low-risk finding costs at least one Tirion run and that its fix is merged into `BASE_BRANCH` with nobody reviewing it. Check that the [triage rule](#triage) suits your repository. Run `npm run scanner` and `npm run status` first to see how much work is waiting. The Scanner also uses Tirion: up to `CODE_REVIEW_RUNS` runs per scan for the base branch, and one for each open pull request it hasn't reviewed yet, with no limit per night.
 
+## Nights that last a set time
+
+By default a night ends when no work is left. Set `NIGHT_HOURS=9` to keep the crew working for 9 hours:
+
+1. The Scanner scans. The next scan starts `SCAN_INTERVAL_MINUTES` after this one ended.
+2. The Fixer fixes what is ready. When the next scan is due it finishes the fix it's on and leaves the rest for after the scan.
+3. The Gatekeeper polls the gates every `GATE_POLL_SECONDS`, even if none is pending. It hands over to the Fixer when there is something to fix, and to the Scanner when a scan is due.
+
+Only the Gatekeeper ends such a night, once the hours have passed. A fix that is running then is finished first, so the night can end a little late. An agent run that fails outright also stops it, as in any other night.
+
+The start time is stored, so a crew that is restarted continues the same night to the same end. If `NIGHTLY_AT` comes round while a night is still open, the next night starts after it. The code is in `src/shift.js`.
+
 ## How Omega runs a night
 
 ```
 nightly schedule ─► durable run: scanner ─► durable run: fixer ◄─► durable run: gatekeeper
-                              omega_handoff            omega_handoff
+                              ▲  omega_handoff         omega_handoff         │
+                              └────────── next scan, with NIGHT_HOURS ───────┘
 ```
 
 | Part | Omega feature | Where |
@@ -66,7 +81,7 @@ Two parts are this project's own code:
 - The test suite, run 5 times in a throwaway worktree of the base branch. Tests that both passed and failed are stored as `flaky_test`.
 - A TCP port scan of `SCAN_TARGET_HOST`, compared with the last baseline. Newly opened ports and changed services are stored as `attack_surface`. The first scan of a host only saves the baseline, and prints what was open.
 
-Then it checks every open pull request, writes the [reports](#pull-request-reports), and stores the bugs as findings that belong to that pull request. Its last step saves the new baseline and the last-run time. It hands over to the Fixer if there is anything to fix, or to the Gatekeeper if findings are only waiting for a gate.
+Then it checks every open pull request, writes the [reports](#pull-request-reports), and stores the bugs as findings that belong to that pull request. Its last step saves the new baseline and the last-run time. It hands over to the Fixer if there is anything to fix, or to the Gatekeeper if findings are only waiting for a gate or for your approval.
 
 **Fixer** (`src/agents/fixer.js`) first settles anything left `in_progress`. Next it [triages](#triage) every `new` or `retry` finding. Then, for each one it may fix, flaky tests first, it:
 
@@ -80,12 +95,12 @@ If any of that fails, or Tirion changes nothing, the finding becomes `failed` wi
 
 **Gatekeeper** (`src/agents/gatekeeper.js`) opens a PR for each branch of fixes and polls that PR's quality gate. The gate judges the whole branch, so its findings are merged or sent to you together:
 
-- **Pass:** it merges the exact commit that passed, unless one of the findings is high risk. Then it leaves the PR for you and sets `needs_human`.
+- **Pass:** it merges the exact commit that passed, unless one of the findings is high risk. Then the PR [waits for your approval](#approving-high-risk-fixes).
 - **Fail:** it saves the reason and sends one finding back to the Fixer to correct the branch. After `RETRY_LIMIT` failed gates all of them become `needs_human`, and the branch and PR are left alone.
 - A PR that was closed, has merge conflicts or has someone else's commits also goes to `needs_human`.
 - So does a PR into another PR's branch that SonarQube Cloud hasn't analysed when `GATE_WAIT_MINUTES` is over.
 
-It hands back to the Fixer when a finding needs another attempt. The night ends when nothing is open, or when nothing has moved for `GATE_WAIT_MINUTES`.
+It hands back to the Fixer when a finding needs another attempt. Without `NIGHT_HOURS`, the night ends when nothing is open, or when nothing has moved for `GATE_WAIT_MINUTES`.
 
 The PR opens before the gate passes because SonarQube Cloud's Free plan analyses only the main branch and PRs into it. A gate result counts only if it's for the commit the Fixer pushed, so an old result can't pass a new attempt.
 
@@ -144,6 +159,7 @@ Each night, whether `npm start` or `npm run night` started it, gets its own fold
 runs/
   night-20261219T203000Z/    the time it was due or started, in UTC
     summary.md               what happened, and what you have to do
+    night.log                one line per event, with a heartbeat every 10 minutes
     run.log                  every line the crew printed
     findings/<id>.log        what changed for each finding that night
   history/<id>.log           each finding's whole life, across all nights, with the raw output of failed fixes
@@ -153,7 +169,17 @@ runs/
 
 The summary is updated after every agent. A night that was interrupted says so, and continues in the same folder. The other commands, such as `npm run fixer`, don't create a folder, but their changes are in `history/`. Old folders are never deleted.
 
-The code is in `src/night-log.js` and `src/night-summary.js`.
+`night.log` shows whether the crew was at work. It has the start and end of the night and of each cycle, every status change, every Tirion run with its duration, and errors:
+
+```
+2026-12-20T21:20:00.112Z heartbeat: cycle 2, Fixer at work, 3 to fix, 1 waiting for the gate, 0 waiting for approval
+2026-12-20T22:33:04.870Z no activity from 21:25 to 22:33: the process wasn't running
+2026-12-20T22:33:04.871Z RESUMED night night-20261220T152957Z at cycle 2; 1 finding(s) in progress recovered
+```
+
+The crew stores a sign of life every minute, so the start of a gap is at most a minute off. A gap of more than 15 minutes without a restart means that the computer slept or the process was suspended. All times are in UTC. An error that repeats is written at most every 10 minutes.
+
+The code is in `src/night-log.js`, `src/night-events.js` and `src/night-summary.js`.
 
 ## Omega's report of every night
 
@@ -171,11 +197,15 @@ omega-reports/
 
 The agents, steps, times, hand-offs and crash recoveries in `report.md` come from Omega's run records and trace. How many bugs were found, fixed or sent to you comes from the findings store, because Omega doesn't know about bugs. An interrupted night continues in the same folder.
 
-The diagram is in Mermaid, which GitHub draws and a plain text editor shows as text. The folder stays on this computer, because it can mention problems that aren't fixed yet. The code is in `src/omega-report.js`.
+It starts with what you need in the morning: "Merged", "Waiting for your approval", "Gate failed, sent back for another attempt", "Needs you" and "Failed fixes".
+
+An agent's time is the sum of all its runs that night, without the time the crew was down. Each interruption has its own line, such as "interrupted at 21:25, Omega resumed at 22:33, 1 attempt repeated, nothing lost". Omega only records when it resumed, so the other time comes from the crew's signs of life.
+
+The diagram is in Mermaid, which GitHub draws and a plain text editor shows as text. The folder stays on this computer, because it can mention problems that aren't fixed yet. The code is in `src/omega-report.js`, `src/morning.js` and `src/gaps.js`.
 
 ## The main report
 
-`reports/main.md` is one report on everything found in the base branch. It has a summary table, then a section for each open problem with its status, the code, what's wrong, why it matters and how to fix it where that's known. Problems that were fixed or are no longer found are listed at the end, followed by how far each check got.
+`reports/main.md` is one report on everything found in the base branch. It has a summary table, then a section for each open problem with its status, the code, what's wrong, why it matters and how to fix it where that's known. Problems that were fixed or are no longer found are listed at the end, followed by how far each check got. What Sonar says about a rule is printed once, under "Rules" at the end, and each problem links to it. The pull request reports do the same.
 
 It's rewritten after every agent run, so in the morning it shows what was fixed and what needs you. Nothing is written before the first scan. Like the pull request reports, it stays on this computer.
 
@@ -213,11 +243,20 @@ A passing gate says the new code is clean, not that the change is safe to merge 
 
 High-risk findings go straight to `needs_human`, without a Tirion run, branch or PR. The decision is saved in the finding's `risk` field, and the reason is in `npm run status` and `runs/`.
 
-You can fix the problem yourself, or run `npm run requeue -- <finding-id>` to have Tirion prepare a PR. The crew still won't merge that PR, even if its gate passes. The Gatekeeper checks the rule again before every merge. Low-risk fixes in the same PR then wait for you as well.
+You can fix the problem yourself, or run `npm run requeue -- <finding-id>` to have Tirion prepare a PR.
+
+### Approving high-risk fixes
+
+The crew never merges a PR with a high-risk fix by itself, even if its gate passes. The Gatekeeper checks the rule again before every merge. Such a PR becomes `awaiting_approval`, with every fix in it, and you decide:
+
+- **Approve:** merge it on GitHub, or run `npm run approve -- <finding-id>`. The command merges only if the PR still ends at the crew's commit and the gate still passes for it.
+- **Reject:** `npm run reject -- <finding-id> "why"` sets `needs_human` and leaves the PR open. If you requeue it later, Tirion gets your reason.
+
+A merge on GitHub is noticed by the next Gatekeeper run. What waits for approval doesn't count as open work, so it doesn't keep a night going. Fixes that an earlier version left in `needs_human` after a passed gate move here when you requeue them.
 
 ### Turning the guardrails off
 
-Set `GUARDRAILS=FALSE` in `.env` to let the crew work without you. It then fixes high-risk findings too, and merges them once their quality gate passes. **Nobody reviews those changes, including ones to auth, secrets and configuration.**
+Set `GUARDRAILS=FALSE` in `.env` to let the crew work without you. It then fixes high-risk findings too, and merges them once their quality gate passes, including those that were waiting for approval. **Nobody reviews those changes, including ones to auth, secrets and configuration.**
 
 The Scanner also puts earlier findings back to work: those held only because they were high risk, and failed fixes with fewer than `RETRY_LIMIT` attempts. So the first night can need one Tirion run for every open finding.
 
@@ -234,7 +273,8 @@ Scanner          Fixer                           Gatekeeper
   new ──────► in_progress ──────► pending_gate ──────► done
                 ▲    │                  │
                 │    └──► failed        ├──► needs_human
-                └──────── retry ◄───────┘
+                └──────── retry ◄───────┤
+                                        └──► awaiting_approval ──► done, needs_human or retry
 
   new or retry ── triage: high risk ──► needs_human     (only with GUARDRAILS=TRUE)
   a bug in a pull request ── closed, or the bug is gone ──► dropped
@@ -262,6 +302,7 @@ Two SQLite files in `.nightshift/` hold the state. `omega-runs.sqlite` says whic
 | Before Tirion's work is committed | Repeats the same attempt in a fresh worktree |
 | After the commit, before `pending_gate` | Finds the commit on the branch, pushes it if needed, and doesn't run Tirion again |
 | While polling | Continues with the same branch, attempt and PR |
+| While a timed night waits | Continues waiting, until the same end. Nothing is repeated |
 | After the merge, before `done` | Sees that the PR is merged and records it |
 
 A branch on a retry already holds the earlier attempt's commits. The Fixer therefore saves the commit each attempt started from, and only later commits count as finished work.

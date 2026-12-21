@@ -47,7 +47,7 @@ test("PASS doesn't merge a finding marked high risk, or one the current rule cal
   for (const { ctx, store, id, calls } of [marked, tightened]) {
     await runGatekeeper(ctx);
     assert.deepEqual(calls, [`create ${id}`]);
-    assert.deepEqual([store.get(id).status, store.get(id).risk], ["needs_human", "high"]);
+    assert.deepEqual([store.get(id).status, store.get(id).risk], ["awaiting_approval", "high"]);
     assert.match(store.transitions(id).at(-1).note, /gate passed, but this is high risk/);
   }
 });

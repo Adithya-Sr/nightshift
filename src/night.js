@@ -12,6 +12,7 @@ import { createGatekeeper } from "./agents/gatekeeper.js";
 import { createScanner } from "./agents/scanner.js";
 import { NightLog } from "./night-log.js";
 import { reportFolder } from "./omega-report.js";
+import { createShift } from "./shift.js";
 import { NO_TRACE, createRuntime, remainingErrors } from "./omega.js";
 
 const DAY_MS = 86_400_000;
@@ -51,7 +52,7 @@ export class NightController extends DurableRunController {
     if (run?.status === "failed") this.#log(`omega: ${run.agent.id} run failed: ${run.error}`);
     if (run !== undefined) {
       await this.queueHandoff(run);
-      await this.#onRunEnd();
+      await this.#onRunEnd(run);
     }
     return run;
   }
@@ -108,22 +109,32 @@ async function nightlySchedule({ config, store, runStore }, now, start) {
   };
 }
 
-/** Wires the three agents, the run store and the schedule together. `now` is for tests. */
-export function createNight(crewCtx, { now = () => new Date(), watch = false } = {}) {
-  const nightLog = new NightLog(crewCtx);
-  const ctx = { ...crewCtx, log: nightLog.log };
+/** Wires the three agents, the run store and the schedule together. `now`, `sleep` and `every` (a timer) are for tests. */
+export function createNight(crewCtx, { now = () => new Date(), watch = false, sleep, every } = {}) {
+  const nightLog = new NightLog({ ...crewCtx, now, every });
+  const ctx = {
+    ...crewCtx,
+    now,
+    sleep,
+    shift: createShift({ config: crewCtx.config, store: crewCtx.store, now }),
+    log: nightLog.log,
+    logError: nightLog.logError,
+    onAttemptRepeated: (id) => nightLog.attemptRepeated(id),
+    tirion: (prompt, cwd, label) => nightLog.timeTirion(label, () => crewCtx.tirion(prompt, cwd)),
+    tirionReview: (prompt, schema, cwd, label) => nightLog.timeTirion(label, () => crewCtx.tirionReview(prompt, schema, cwd))
+  };
   const scanner = createScanner(ctx);
   const controller = new NightController({
     agents: [scanner, createFixer(ctx), createGatekeeper(ctx)],
     store: ctx.runStore,
     log: ctx.log,
     trace: nightLog.trace,
-    onRunStart: ({ metadata }) => nightLog.agentStarted(metadata.night),
-    onRunEnd: async () => {
+    onRunStart: (run) => nightLog.agentStarted(run),
+    onRunEnd: async (run) => {
       ctx.updateReport?.();
-      await nightLog.agentFinished();
+      await nightLog.agentFinished(run);
     },
-    beforePoll: watch ? () => queueDueNight() : undefined
+    beforePoll: watch ? () => queueNextNight() : undefined
   });
   const queue = new DurableRunDueTaskScheduler({
     controller,
@@ -142,6 +153,11 @@ export function createNight(crewCtx, { now = () => new Date(), watch = false } =
   };
   /** Queues tonight's run if Omega says it's due. Each night is queued once, or up to 3 times if its scan fails. */
   const queueDueNight = async () => queueNight(await nightlySchedule(ctx, now(), true), false);
+
+  /** A long night can last past the next NIGHTLY_AT. Two nights at once would mix their logs, so the next one waits. */
+  const queueNextNight = async () => {
+    if ((ctx.store.getScanState("open_night") ?? null) === null) await queueDueNight();
+  };
 
   // The crew lock proves that no other worker is alive, so any run still marked running was cut off.
   const worker = (options) => new DurableRunWorker({ controller, workerId: "nightshift", recoverStaleAfterMs: 1, ...options });

@@ -5,6 +5,7 @@ import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { buildPrompt } from "../prompts.js";
 import { TRIAGE_NOTE, riskReasons } from "../risk.js";
+import { UNTIMED } from "../shift.js";
 import { verifyFix } from "../verify.js";
 
 /**
@@ -39,7 +40,7 @@ const isCorrection = (finding) => finding.pr_number !== null;
  * Turns `new` and `retry` findings into commits on pushed branches. All fixes for one pull request share a branch,
  * and so do all fixes for the base branch. In-flight work from an earlier run is settled first.
  */
-export function createFixer({ config, store, git, github, tirion, log }) {
+export function createFixer({ config, store, git, github, tirion, log, logError = log, shift = UNTIMED, onAttemptRepeated = () => {} }) {
   /**
    * The triage decision, made before a finding is claimed. Returns whether the Fixer may work on it;
    * a high-risk finding goes to a human instead. One that is already marked high risk was requeued by a
@@ -65,7 +66,9 @@ export function createFixer({ config, store, git, github, tirion, log }) {
     for (const { branch, source_pr: pr, pr_number: number } of store.fixBranches()) {
       if (pr !== sourcePr || !isShared(branch)) continue;
       const members = store.members(branch);
-      if (!members.some(({ status }) => status === "pending_gate") || members.some(({ status }) => status === "needs_human")) continue;
+      // Nothing may be added to a pull request that a person is looking at.
+      const withPerson = members.some(({ status }) => ["needs_human", "awaiting_approval"].includes(status));
+      if (withPerson || !members.some(({ status }) => status === "pending_gate")) continue;
       // A person may have merged or closed it meanwhile. If GitHub can't say, the Gatekeeper finds out later.
       const pull = number === null ? undefined : await github.getPullRequest(number).catch(() => undefined);
       if (pull === undefined || pull.state === "open") return branch;
@@ -104,7 +107,7 @@ export function createFixer({ config, store, git, github, tirion, log }) {
       });
       log(`fixer: ${finding.id} attempt ${finding.attempt}, running Tirion`);
       const prompt = buildPrompt(finding, isCorrection(finding) ? failure : null, knownFlakyTests(store));
-      const outcome = await tirion(prompt, dir).catch(asFixFailure);
+      const outcome = await tirion(prompt, dir, `${finding.id} attempt ${finding.attempt}`).catch(asFixFailure);
       // The message names no vulnerability, because the branch may be public before the fix is merged.
       const message = `Fix ${finding.id}\n\nNightshift-Attempt: ${finding.attempt}`;
       const verify = () => checkTests(finding, dir, baseSha, outcome);
@@ -150,7 +153,7 @@ export function createFixer({ config, store, git, github, tirion, log }) {
         return [];
       }
       // Git or the network, not the fix. It stays in_progress, so the next pass picks it up where it stopped.
-      log(`fixer: ${finding.id} interrupted, will resume: ${error.message}`);
+      logError(`fixer: ${finding.id} interrupted, will resume: ${error.message}`);
       return [`${finding.id}: ${error.message}`];
     }
   };
@@ -183,6 +186,7 @@ export function createFixer({ config, store, git, github, tirion, log }) {
               const sha = finding.base_sha === null ? undefined : await git.finishedCommit(finding.branch, finding.base_sha);
               if (sha === undefined) {
                 log(`fixer: ${finding.id} has no finished commit, repeating attempt ${finding.attempt}`);
+                onAttemptRepeated(finding.id);
                 await attempt(finding);
               } else {
                 await submitForGate(finding, sha, "recovered a finished commit without running Tirion again");
@@ -193,7 +197,13 @@ export function createFixer({ config, store, git, github, tirion, log }) {
           // Everything is triaged before the first fix, so a long Tirion run doesn't delay telling a human.
           const safe = store.list("new", "retry").filter(triage);
           const branches = new Map();
+          let started = 0;
           for (const ready of inFixingOrder(safe)) {
+            // In a timed night a long list doesn't hold up the gates and the next scan. The rest is fixed after them.
+            if (shift.isOver() || (started > 0 && shift.isScanDue())) {
+              log(`fixer: ${shift.isOver() ? "the night's time is up" : "the next scan is due"}, leaving the other findings for later`);
+              break;
+            }
             const { source_pr: sourcePr } = ready;
             if (interrupted.has(sourcePr)) continue; // The next pass continues, once the interrupted fix is settled.
             if (ready.branch === null && !branches.has(sourcePr)) branches.set(sourcePr, await branchFor(sourcePr));
@@ -204,11 +214,12 @@ export function createFixer({ config, store, git, github, tirion, log }) {
               patch: { risk, attempt: ready.attempt + 1, base_sha: null, head_sha: null, ...place },
               note: claimNote(risk)
             });
+            started += 1;
             await settle(claimed, () => attempt(claimed));
           }
           // Interrupted fixes go along too: the Gatekeeper waits a moment, then hands them back.
           const open = store.list("pending_gate", "in_progress").length;
-          if (open === 0) return { errors, summary: "No fix is ready for the quality gate." };
+          if (open === 0 && !shift.timed) return { errors, summary: "No fix is ready for the quality gate." };
           return { errors, handoff: { agent: "gatekeeper", reason: `${count(open, "finding")} waiting for the quality gate`, payload: { findings: open } } };
         }
       }

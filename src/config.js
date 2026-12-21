@@ -38,6 +38,8 @@ export function loadConfig(env = process.env) {
   if (repository && !/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("GITHUB_REPOSITORY must look like owner/name");
   const nightlyAt = text("NIGHTLY_AT", "02:00");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(nightlyAt)) throw new Error("NIGHTLY_AT must be a 24-hour UTC time such as 02:00");
+  const nightHours = Number(text("NIGHT_HOURS", "0"));
+  if (!Number.isFinite(nightHours) || nightHours < 0 || nightHours > 23) throw new Error("NIGHT_HOURS must be a number from 0 to 23");
   const guardrails = text("GUARDRAILS", "TRUE").toUpperCase();
   if (!["TRUE", "FALSE"].includes(guardrails)) throw new Error("GUARDRAILS must be TRUE or FALSE");
   const riskSeverity = text("RISK_SEVERITY", "CRITICAL").toUpperCase();
@@ -55,6 +57,8 @@ export function loadConfig(env = process.env) {
     repoPath: repoPath && resolve(ROOT, repoPath),
     baseBranch: text("BASE_BRANCH", "main"),
     nightlyAt,
+    nightMs: nightHours * 3_600_000,
+    scanIntervalMs: positive("SCAN_INTERVAL_MINUTES", 60) * 60_000,
     guardrails: guardrails === "TRUE",
     reviewRuns,
     retryLimit,

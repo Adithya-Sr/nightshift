@@ -49,7 +49,7 @@ export function buildPrompt(finding, failure, flaky = []) {
   ];
   if (failure) {
     sections.push(
-      `A fix for this issue is already in this branch, along with fixes for other issues, but the branch failed the SonarQube Cloud quality gate. Your task now is to correct whatever the gate reports, whichever fix it comes from, without undoing any fix. The gate reported:`,
+      `A fix for this issue is already in this branch, along with fixes for other issues, but the branch failed the SonarQube Cloud quality gate or a reviewer rejected it. Your task now is to correct whatever is reported below, whichever fix it comes from, without undoing any fix:`,
       block("GATE FAILURE", failure)
     );
   }

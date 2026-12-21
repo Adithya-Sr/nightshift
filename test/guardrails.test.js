@@ -92,7 +92,7 @@ test("a high-risk fix whose gate already passed is merged without another Tirion
   await night("TRUE");
   store.transition(store.list()[0], "retry", { note: "requeued by hand" });
   await night("TRUE");
-  assert.deepEqual([statuses(), calls.merged], [["needs_human"], 0]);
+  assert.deepEqual([statuses(), calls.merged], [["awaiting_approval"], 0]);
   assert.deepEqual(await night("FALSE"), ["scanner", "gatekeeper"]);
   assert.deepEqual([statuses(), calls.tirion, calls.merged], [["done"], 0, 1]);
 });

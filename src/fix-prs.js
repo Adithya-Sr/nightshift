@@ -48,6 +48,7 @@ function branchState(members) {
   if (has("in_progress", "retry")) return "being fixed";
   if (has("pending_gate")) return "waiting for the quality gate";
   if (has("needs_human")) return "needs you";
+  if (has("awaiting_approval")) return "waiting for your approval";
   return has("done") ? "merged" : "no longer needed";
 }
 
@@ -98,11 +99,12 @@ export function describeFixes(places) {
   return opened.join(" ");
 }
 
+export const pullLink = (number, url) => (url ? `[#${number}](${url})` : `#${number}`);
+
 export function placesTable(places, baseBranch) {
-  const link = (number, url) => (url ? `[#${number}](${url})` : `#${number}`);
   const rows = places.map(({ source, problems, fixes }) => {
-    const checked = source === undefined ? `Bugs already in \`${baseBranch}\`` : `PR ${link(source.number, source.url)}: ${line(source.title)}`;
-    const pulls = fixes.map(({ pr_number: pr, pr_url: url }) => (pr === null ? "not opened yet" : link(pr, url))).join(", ");
+    const checked = source === undefined ? `Bugs already in \`${baseBranch}\`` : `PR ${pullLink(source.number, source.url)}: ${line(source.title)}`;
+    const pulls = fixes.map(({ pr_number: pr, pr_url: url }) => (pr === null ? "not opened yet" : pullLink(pr, url))).join(", ");
     return `| ${checked} | ${source === undefined ? "-" : line(source.author)} | ${problems} | ${pulls || "none"} | ${fixes.map(({ state }) => state).join(", ") || "-"} |`;
   });
   return ["| Checked | Made by | Problems | Fix PR | Fix status |", "|---|---|---|---|---|", ...rows].join("\n");

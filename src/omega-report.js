@@ -2,8 +2,10 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { FileTraceSink } from "@future-agi/omega-core";
 import { placesTable, sourceName } from "./fix-prs.js";
+import { interruptionText, isSilence, silenceText } from "./gaps.js";
 import { replaceFile } from "./log.js";
-import { cell, count, line } from "./markdown.js";
+import { count, line, table } from "./markdown.js";
+import { activeTime, duration } from "./time.js";
 
 const LOGS = "omega-logs";
 const HANDOFF_TOOL = "omega_handoff";
@@ -99,21 +101,13 @@ export function renderTimeline(events) {
     .join("");
 }
 
-export function duration(ms) {
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  const seconds = Math.round(ms / 1000);
-  const parts = [[Math.floor(seconds / 3600), "h"], [Math.floor(seconds / 60) % 60, "min"], [seconds % 60, "s"]];
-  return parts.filter(([value]) => value > 0).slice(0, 2).map(([value, unit]) => `${value} ${unit}`).join(" ");
-}
-
 const dateTime = (iso) =>
   `${new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).replace(" at ", ", ")} UTC`;
 const capital = (text) => text.slice(0, 1).toUpperCase() + text.slice(1);
 const inWords = (id) => capital(id.replaceAll("_", " "));
 const sentence = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
-const elapsed = ({ startedAt, endedAt }) => (startedAt && endedAt ? Date.parse(endedAt) - Date.parse(startedAt) : undefined);
+const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
 const recoveries = ({ checkpoints }) => checkpoints.filter(({ metadata }) => metadata?.recoveredAt !== undefined).length;
-const table = (head, rows) => [`| ${head.join(" | ")} |`, `|${head.map(() => "---|").join("")}`, ...rows.map((row) => `| ${row.join(" | ")} |`)].join("\n");
 
 /** The steps an agent finished. A run that failed or is still going has no output, but Omega saved its last turn. */
 function stepsOf({ output, checkpoints }) {
@@ -121,16 +115,34 @@ function stepsOf({ output, checkpoints }) {
   return (output?.toolResults ?? saved?.toolResults ?? []).filter(({ name }) => name !== HANDOFF_TOOL);
 }
 
+/** The rows on time: the night's active time, each agent's over all its runs, and every interruption. */
+function timeRows({ runs, gaps, active, missed, timeOf }) {
+  return [
+    ["Active time of the night", duration(active)],
+    ...(missed > 0 ? [["Time without activity", duration(missed)]] : []),
+    ...[...Map.groupBy(runs, ({ agent }) => agent.id).values()].map((own) => [`${own[0].agent.name}, ${count(own.length, "run")}`, duration(sum(own.map(timeOf)))]),
+    ...gaps.map((gap, index) => [`Interruption ${index + 1}`, interruptionText(gap)])
+  ];
+}
+
+/** One line per interruption. */
+function interruptionList(gaps) {
+  const lines = gaps.map((gap) => {
+    const silence = gap.restarted && isSilence(gap) ? ` (${silenceText(gap)})` : "";
+    return `- ${interruptionText(gap)}${silence}`;
+  });
+  return lines.length === 0 ? [] : [lines.join("\n")];
+}
+
 /** The agents as a Mermaid sequence diagram, which GitHub and most Markdown viewers draw. */
-function diagram(runs, finished) {
+function diagram(runs, finished, timeOf) {
   // Punctuation such as ; and # has a meaning in Mermaid.
   const plain = (text) => text.replace(/[^\p{L}\p{N} (),./-]+/gu, " ").trim();
   const names = new Map(runs.flatMap(({ agent }) => [[agent.id, agent.name]]));
   const lines = ["sequenceDiagram", "  participant omega as Omega scheduler", ...[...names].map(([id, name]) => `  participant ${id} as ${name}`)];
   lines.push(`  omega->>${runs[0].agent.id}: start the night`);
   for (const run of runs) {
-    const time = elapsed(run);
-    lines.push(`  Note over ${run.agent.id}: ${run.status}${time === undefined ? "" : `, ${duration(time)}`}`);
+    lines.push(`  Note over ${run.agent.id}: ${[run.status, ...(run.endedAt ? [duration(timeOf(run))] : [])].join(", ")}`);
     const handoff = run.output?.handoff;
     if (handoff && names.has(handoff.toAgentId)) lines.push(`  ${run.agent.id}->>${handoff.toAgentId}: ${plain(handoff.reason)}`);
   }
@@ -138,12 +150,11 @@ function diagram(runs, finished) {
   return `\`\`\`mermaid\n${lines.join("\n")}\n\`\`\``;
 }
 
-function agentSection(run, index) {
-  const time = elapsed(run);
+function agentSection(run, index, timeOf) {
   const steps = stepsOf(run);
   const interrupted = recoveries(run);
   const parts = [`### ${index + 1}. ${run.agent.name}`, line(run.agent.instructions)];
-  const state = time === undefined ? `This run is ${run.status}.` : `It ${run.status} after ${duration(time)}.`;
+  const state = run.endedAt ? `It ${run.status} after ${duration(timeOf(run))}.` : `This run is ${run.status}.`;
   parts.push(`${state}${interrupted > 0 ? ` It was interrupted ${count(interrupted, "time")}, and Omega resumed it from its last saved step.` : ""}`);
   if (run.error) parts.push(`> **Error:** ${line(run.error)}`);
   if (steps.length > 0) {
@@ -164,52 +175,62 @@ function agentSection(run, index) {
 /**
  * The report. Agents, steps, times, hand-offs and recoveries come from Omega's run records (`runs`, oldest first)
  * and trace (`events`). Omega doesn't know what became of each bug, so `outcome`, `places` (the pull
- * requests it checked and fixed), `failures` (the fixes that failed and why) and `tasks` come from the findings store.
+ * requests it checked and fixed), `sections` (see morning.js) and `tasks` come from the findings store. So do `gaps`,
+ * when the crew wasn't at work: Omega only knows when it resumed a run, not when that run was cut off.
  */
-export function renderOmegaReport({ night, runs, events, running, outcome, places, baseBranch, failures, tasks, summaryPath }) {
+export function renderOmegaReport({ night, runs, events, running, at, gaps, outcome, places, baseBranch, sections, tasks, summaryPath }) {
   const [first] = runs;
   const last = runs.at(-1);
   const byHand = first.metadata.durableTaskScheduleCadence === "manual";
   const handoffs = runs.filter(({ output }) => output?.handoff !== undefined).length;
   const steps = runs.flatMap(stepsOf).length;
-  const interrupted = runs.reduce((total, run) => total + recoveries(run), 0);
+  const recovered = sum(runs.map(recoveries));
+  const timeOf = (run) => activeTime(run, gaps, at);
+  const wholeNight = { createdAt: first.createdAt, startedAt: first.startedAt, endedAt: running ? undefined : last.endedAt };
+  const active = timeOf(wholeNight);
+  const missed = activeTime(wholeNight, [], at) - active;
   const failed = !running && last.status !== "succeeded";
   const total = last.endedAt ? Date.parse(last.endedAt) - Date.parse(first.createdAt) : undefined;
   const state = running ? "In progress or interrupted" : failed ? `Stopped: the ${last.agent.name} ${last.status}` : "Finished";
   const crew = [...new Set(runs.map(({ agent }) => `the ${agent.name}`))];
 
+  const took = total === undefined || running ? "" : `, in ${duration(total)}`;
+  const activePart = took !== "" && gaps.length > 0 ? `, of which it was active for ${duration(active)}` : "";
+
   const results = [
     `found ${count(outcome.found, "new problem")}`,
     ...(outcome.merged > 0 ? [`merged ${count(outcome.merged, "fix", "fixes")}`] : []),
     ...(outcome.failed > 0 ? [`couldn't fix ${outcome.failed}`] : []),
-    ...(outcome.sentToYou > 0 ? [`sent ${outcome.sentToYou} to you`] : [])
+    ...(outcome.sentToYou > 0 ? [`sent ${outcome.sentToYou} to you`] : []),
+    ...(outcome.awaiting > 0 ? [`has ${count(outcome.awaiting, "fix", "fixes")} waiting for your approval`] : [])
   ];
   const checked = places.filter(({ source }) => source !== undefined).map(({ source }) => line(sourceName(source)));
   const story = [
     byHand ? `This night was started by hand on ${dateTime(first.createdAt)}.` : `Omega's scheduler started this night on ${dateTime(first.createdAt)}.`,
-    `It ran ${sentence(crew)}, with ${count(handoffs, "hand-off")} between agents${total === undefined || running ? "" : `, in ${duration(total)}`}.`,
+    `It ran ${sentence(crew)}, with ${count(handoffs, "hand-off")} between agents${took}${activePart}.`,
     ...(checked.length > 0 ? [`It checked ${sentence(checked)}.`] : []),
     `${running ? "So far, the" : "The"} crew ${sentence(results)}.`,
-    ...(interrupted > 0 ? [`The crew was interrupted ${count(interrupted, "time")}, and Omega picked the work up where it stopped.`] : []),
+    ...(gaps.length > 0 ? [`The crew was interrupted ${count(gaps.length, "time")}, and Omega picked the work up where it stopped.`] : []),
     outcome.open === 0 ? "No known problem is left open." : `${count(outcome.open, "problem")} ${outcome.open === 1 ? "is" : "are"} open in total.`
   ];
 
   const parts = [`# Night shift report`, `**${dateTime(first.createdAt)}** · ${state}`, story.join(" ")];
   if (running) parts.push("> This report isn't final. If the crew isn't running, `npm run night` continues the night.");
-  const failureRows = failures.map(({ problem, reason }) => [`\`${problem.id}\``, line(problem.title), cell(problem), line(reason)]);
   parts.push(
     "## At a glance",
     table(
-      ["Agent runs", "Steps completed", "Hand-offs", "Recoveries", "Found", "Merged", "Fix failed", "Sent to you", "Open now"],
-      [[runs.length, steps, handoffs, interrupted, outcome.found, outcome.merged, outcome.failed, outcome.sentToYou, outcome.open]]
+      ["Agent runs", "Steps completed", "Hand-offs", "Recoveries", "Found", "Merged", "Fix failed", "Sent to you", "Waiting for approval", "Open now"],
+      [[runs.length, steps, handoffs, recovered, outcome.found, outcome.merged, outcome.failed, outcome.sentToYou, outcome.awaiting, outcome.open]]
     ),
+    table(["Time", "This night, in UTC"], timeRows({ runs, gaps, active, missed, timeOf })),
+    ...sections,
     ...(places.length > 0 ? ["## Pull requests", placesTable(places, baseBranch)] : []),
-    ...(failureRows.length > 0 ? ["## Fixes that failed", table(["Finding", "Problem", "Where", "Why"], failureRows)] : []),
     "## How the night unfolded",
-    diagram(runs, !running && !failed),
+    diagram(runs, !running && !failed, timeOf),
+    ...interruptionList(gaps),
     "## What each agent did",
-    ...runs.flatMap(agentSection),
-    "## What needs you",
+    ...runs.flatMap((run, index) => agentSection(run, index, timeOf)),
+    "## What to do",
     tasks.length === 0 ? "Nothing. Enjoy your coffee." : tasks.map((title, index) => `${index + 1}. ${title}`).join("\n")
   );
   if (tasks.length > 0) parts.push(`The details and the commands to run are in [the night's summary](${summaryPath}).`);
@@ -224,7 +245,7 @@ export function renderOmegaReport({ night, runs, events, running, outcome, place
         ["Night", `\`${night}\``],
         ["Durable runs", `${runs.length}, each saved after every step`],
         ["Hand-offs", `${handoffs}, each checked against the agents that may receive work`],
-        ["Crash recoveries", String(interrupted)],
+        ["Crash recoveries", String(recovered)],
         ["Trace", `${count(events.length, "event")}, including ${count(toolCalls, "tool call")}`]
       ]
     ),

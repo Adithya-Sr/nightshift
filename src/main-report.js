@@ -53,14 +53,14 @@ export function collectProblems(store) {
     const stillFound = present === 1 && finding.checked_at > finding.updated_at;
     if (status === "dropped") closed.push({ ...problem, status: statusText(finding, note) });
     else if (status === "done" && !stillFound) closed.push({ ...problem, status: `Fixed, PR #${pr} merged` });
-    else if (present === 0 && !["in_progress", "pending_gate"].includes(status)) closed.push({ ...problem, status: "No longer found" });
+    else if (present === 0 && !["in_progress", "pending_gate", "awaiting_approval"].includes(status)) closed.push({ ...problem, status: "No longer found" });
     else if (status === "done") open.push({ ...problem, status: `A fix was merged${pr === null ? "" : ` in PR #${pr}`}, but the latest scan still finds it` });
     else open.push({ ...problem, status: statusText(finding, note) });
   }
   return { open, closed };
 }
 
-export function statusText({ status, pr_number: pr }, note) {
+export function statusText({ id, status, pr_number: pr }, note) {
   const inPr = pr === null ? "" : ` in PR #${pr}`;
   switch (status) {
     case "new":
@@ -73,6 +73,8 @@ export function statusText({ status, pr_number: pr }, note) {
       return `Fixed${inPr || " on a branch"}, waiting for the quality gate`;
     case "failed":
       return `The fix failed: ${note}`;
+    case "awaiting_approval":
+      return `Waiting for your approval${inPr}: npm run approve -- ${id}`;
     case "needs_human":
       return `Needs you${inPr}: ${note}`;
     case "dropped":

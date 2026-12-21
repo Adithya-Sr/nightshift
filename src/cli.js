@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteDurableRunStore } from "@future-agi/omega-core";
+import { approveFix, rejectFix } from "./approval.js";
 import { createFixer } from "./agents/fixer.js";
 import { createGatekeeper } from "./agents/gatekeeper.js";
 import { createScanner } from "./agents/scanner.js";
@@ -53,7 +54,8 @@ async function showStatus({ config, store, runStore }) {
   for (const finding of findings) {
     const { id, status, risk, attempt, pr_number: pr } = finding;
     const origin = originOf(store, finding);
-    console.log(`${status.padEnd(13)} ${id}  risk ${risk ?? "not triaged"}  attempt ${attempt}${origin ? `  found in ${origin}` : ""}${pr === null ? "" : `  fix in PR #${pr}`}`);
+    console.log(`${status.padEnd(17)} ${id}  risk ${risk ?? "not triaged"}  attempt ${attempt}${origin ? `  found in ${origin}` : ""}${pr === null ? "" : `  fix in PR #${pr}`}`);
+    if (status === "awaiting_approval") console.log(`              npm run approve -- ${id}`);
     if (["needs_human", "failed"].includes(status)) console.log(`              ${(store.transitions(id).at(-1).note ?? "no reason recorded").replace(/\s+/g, " ").slice(0, 200)}`);
   }
   const lastRun = store.getScanState("last_run");
@@ -66,24 +68,47 @@ function requeue(config, store, ids) {
   for (const id of requeueFindings(store, ids)) {
     const finding = store.get(id);
     const next = finding.status === "retry" ? "picked up by the next Fixer run" : `checked again by the next Gatekeeper run, in PR #${finding.pr_number}`;
-    console.log(`${id} will be ${next}${config.guardrails && finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
+    console.log(`${id} will be ${next}${config.guardrails && finding.risk === "high" ? ". It's high risk, so its PR will wait for your approval" : ""}`);
   }
 }
 
+async function approve(config, store, [id]) {
+  if (id === undefined) throw new Error("Usage: npm run approve -- <finding-id>");
+  requireFor(["gatekeeper"]);
+  console.log(await approveFix({ store, github: new GitHubClient(config.github), sonar: new SonarClient(config.sonar) }, id));
+}
+
+function reject(store, [id, ...reason]) {
+  if (id === undefined) throw new Error("Usage: npm run reject -- <finding-id> [reason]");
+  console.log(rejectFix({ store }, id, reason.join(" ")));
+}
+
+/** Commands for a person, which work while the crew is running. Every change they make is one checked transition. */
+const PERSON_COMMANDS = {
+  status: async (config, store) => {
+    const runStore = await openRunStore(config);
+    await showStatus({ config, store, runStore });
+    runStore.close();
+  },
+  requeue,
+  approve,
+  reject: (config, store, args) => reject(store, args)
+};
+
 async function main([command, ...args]) {
   const config = loadConfig();
-  if (command === "status" || command === "requeue") {
+  if (Object.hasOwn(PERSON_COMMANDS, command ?? "")) {
     const store = openStore(config);
-    const runStore = await openRunStore(config);
-    if (command === "status") await showStatus({ config, store, runStore });
-    else requeue(config, store, args);
-    runStore.close();
-    store.close();
+    try {
+      await PERSON_COMMANDS[command](config, store, args);
+    } finally {
+      store.close();
+    }
     return;
   }
 
   const selected = Object.hasOwn(COMMANDS, command ?? "") ? COMMANDS[command] : undefined;
-  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${[...Object.keys(COMMANDS), "status", "requeue <finding-id> ..."].join(" | ")}`);
+  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${[...Object.keys(COMMANDS), "status", "requeue <finding-id> ...", "approve <finding-id>", "reject <finding-id> [reason]"].join(" | ")}`);
   requireFor(selected.needs);
   if (config.repoPath && !existsSync(join(config.repoPath, ".git"))) throw new Error(`TARGET_REPO_PATH isn't a git checkout: ${config.repoPath}`);
 
