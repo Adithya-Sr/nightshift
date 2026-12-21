@@ -86,8 +86,8 @@ export function loadConfig(env = process.env) {
       bin: text("TIRION_BIN", "tirion"),
       // Without guardrails nobody is there to approve an edit, so a Tirion that asks first could fix nothing.
       access: text("TIRION_ACCESS", guardrails === "TRUE" ? "" : "workspace"),
-      allowNetwork: text("TIRION_ALLOW_NETWORK"),
-      timeoutSeconds: Math.ceil(positive("TIRION_TIMEOUT_MINUTES", 30) * 60)
+      allowNetwork: text("TIRION_ALLOW_NETWORK").split(",").map((host) => host.trim()).filter(Boolean),
+      timeoutSeconds: Math.ceil(positive("TIRION_TIMEOUT_MINUTES", 15) * 60)
     },
     scan: {
       host: text("SCAN_TARGET_HOST"),

@@ -129,9 +129,10 @@ export class GitRepo {
   /**
    * Commits everything in the worktree as one commit on top of `baseSha`, then points the branch at
    * it. The branch moves last, so a branch with commits always means the fix was finished.
-   * Returns undefined when nothing changed.
+   * Returns undefined when nothing changed. `verify` runs in between: if it throws, the branch stays where it was,
+   * and files that it leaves in the worktree aren't part of the commit.
    */
-  async commitFix(dir, branch, baseSha, message) {
+  async commitFix(dir, branch, baseSha, message, verify = async () => {}) {
     await this.#git(["checkout", "--detach"], dir);
     await this.#git(["reset", "--soft", baseSha], dir);
     await this.#git(["add", "-A"], dir);
@@ -140,6 +141,7 @@ export class GitRepo {
     if (diff.code !== 1) throw new Error(`git diff failed: ${tail(diff)}`);
     await this.#git(["commit", "-m", message], dir);
     const sha = await this.#git(["rev-parse", "HEAD"], dir);
+    await verify();
     await this.#git(["update-ref", `refs/heads/${branch}`, sha, baseSha]);
     return sha;
   }

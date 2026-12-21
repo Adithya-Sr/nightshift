@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { FileTraceSink } from "@future-agi/omega-core";
 import { placesTable, sourceName } from "./fix-prs.js";
 import { replaceFile } from "./log.js";
-import { count, line } from "./markdown.js";
+import { cell, count, line } from "./markdown.js";
 
 const LOGS = "omega-logs";
 const HANDOFF_TOOL = "omega_handoff";
@@ -164,9 +164,9 @@ function agentSection(run, index) {
 /**
  * The report. Agents, steps, times, hand-offs and recoveries come from Omega's run records (`runs`, oldest first)
  * and trace (`events`). Omega doesn't know what became of each bug, so `outcome`, `places` (the pull
- * requests it checked and fixed) and `tasks` come from the findings store.
+ * requests it checked and fixed), `failures` (the fixes that failed and why) and `tasks` come from the findings store.
  */
-export function renderOmegaReport({ night, runs, events, running, outcome, places, baseBranch, tasks, summaryPath }) {
+export function renderOmegaReport({ night, runs, events, running, outcome, places, baseBranch, failures, tasks, summaryPath }) {
   const [first] = runs;
   const last = runs.at(-1);
   const byHand = first.metadata.durableTaskScheduleCadence === "manual";
@@ -196,6 +196,7 @@ export function renderOmegaReport({ night, runs, events, running, outcome, place
 
   const parts = [`# Night shift report`, `**${dateTime(first.createdAt)}** · ${state}`, story.join(" ")];
   if (running) parts.push("> This report isn't final. If the crew isn't running, `npm run night` continues the night.");
+  const failureRows = failures.map(({ problem, reason }) => [`\`${problem.id}\``, line(problem.title), cell(problem), line(reason)]);
   parts.push(
     "## At a glance",
     table(
@@ -203,6 +204,7 @@ export function renderOmegaReport({ night, runs, events, running, outcome, place
       [[runs.length, steps, handoffs, interrupted, outcome.found, outcome.merged, outcome.failed, outcome.sentToYou, outcome.open]]
     ),
     ...(places.length > 0 ? ["## Pull requests", placesTable(places, baseBranch)] : []),
+    ...(failureRows.length > 0 ? ["## Fixes that failed", table(["Finding", "Problem", "Where", "Why"], failureRows)] : []),
     "## How the night unfolded",
     diagram(runs, !running && !failed),
     "## What each agent did",

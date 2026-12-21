@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { knownFlakyTests } from "./flaky.js";
 import { addCode, pathOf, reviewProblem } from "./problems.js";
 import { CODE_REVIEW_SCHEMA, buildCodeReviewPrompt } from "./prompts.js";
 
@@ -90,7 +91,7 @@ export async function reviewCodebase({ config, store, git, tirionReview, log }) 
         reportedByOtherTools: fromSonar.map(({ detail }) => ({ file: pathOf(detail.component), line: detail.line, message: detail.message }))
       };
       writeFileSync(join(dir, listFile), JSON.stringify(list, null, 2), { flag: "wx" });
-      answer = await tirionReview(buildCodeReviewPrompt(listFile), CODE_REVIEW_SCHEMA, dir);
+      answer = await tirionReview(buildCodeReviewPrompt(listFile, knownFlakyTests(store)), CODE_REVIEW_SCHEMA, dir);
     } finally {
       if (dir !== undefined) await git.removeWorktree(dir);
     }

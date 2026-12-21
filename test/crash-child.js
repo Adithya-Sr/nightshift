@@ -58,12 +58,21 @@ const fake = {
 };
 killable(fake, ["tirion"]);
 
+// Also killable once the tests have passed, when the fix is committed but its branch hasn't moved yet.
+const repo = new GitRepo(config);
+const commitFix = repo.commitFix.bind(repo);
+repo.commitFix = (dir, branch, baseSha, message, verify) =>
+  commitFix(dir, branch, baseSha, message, async () => {
+    await verify();
+    effect("verify");
+  });
+
 const runStore = await SqliteDurableRunStore.open(join(config.dataDir, "omega-runs.sqlite"));
 const { errors } = await createNight({
   config,
   runStore: killable(runStore, ["createIfAbsent", "claim", "checkpoint", "update", "recoverStale"], "omega."),
   store: killable(store, ["addFinding", "addFixBranch", "transitionAll", "savePullRequest", "update", "savePoll", "finishScan", "saveDocs", "saveCodeReview"]),
-  git: killable(new GitRepo(config), ["startAttempt", "addWorktree", "commitFix", "push", "removeWorktree"]),
+  git: killable(repo, ["startAttempt", "addWorktree", "commitFix", "push", "removeWorktree"]),
   github: killable(new GitHubClient(config.github), ["createPullRequest", "updatePullRequest", "mergePullRequest"]),
   sonar: new SonarClient(config.sonar),
   tirion: (...args) => fake.tirion(...args),

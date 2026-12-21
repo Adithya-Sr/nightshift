@@ -126,9 +126,9 @@ async function crashAndResume(t, killAfter) {
     where
   );
   assert.deepEqual(counts, { created: 1, merged: 1 }, where);
-  // Tirion repeats only when the kill came after it ran and before its work was committed.
+  // Tirion repeats only when the kill came after it ran and before the branch moved to its work.
   const tirionRuns = readFileSync(join(dir, ".nightshift", "tirion-runs"), "utf8").length;
-  assert.equal(tirionRuns, killedAfter === "tirion" ? 3 : 2, where);
+  assert.equal(tirionRuns, ["tirion", "verify"].includes(killedAfter) ? 3 : 2, where);
   const log = readFileSync(join(dir, "runs", "history", `${findings[0].id}.log`), "utf8").trim().split("\n");
   assert.equal(log.length, history.length, where);
   assert.deepEqual(readdirSync(join(dir, ".nightshift", "worktrees")), [], where);
@@ -184,7 +184,7 @@ test("killed after any side effect, the crew resumes without losing or repeating
   await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, worker));
   if (failures.length > 0) throw failures[0];
   t.diagnostic(`${kills} kills, after: ${[...covered].join(", ")}`);
-  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "addFixBranch", "transitionAll", "savePullRequest", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
+  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "addFixBranch", "transitionAll", "savePullRequest", "update", "tirion", "verify", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
     assert.ok(covered.has(name), `never killed after ${name}`);
   }
 });

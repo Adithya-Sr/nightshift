@@ -68,13 +68,15 @@ Two parts are this project's own code:
 
 Then it checks every open pull request, writes the [reports](#pull-request-reports), and stores the bugs as findings that belong to that pull request. Its last step saves the new baseline and the last-run time. It hands over to the Fixer if there is anything to fix, or to the Gatekeeper if findings are only waiting for a gate.
 
-**Fixer** (`src/agents/fixer.js`) first settles anything left `in_progress`. Next it [triages](#triage) every `new` or `retry` finding. Then, for each one it may fix, it:
+**Fixer** (`src/agents/fixer.js`) first settles anything left `in_progress`. Next it [triages](#triage) every `new` or `retry` finding. Then, for each one it may fix, flaky tests first, it:
 
 1. saves `in_progress` and the attempt number
-2. runs `tirion --prompt` for that one finding in a fresh worktree
-3. commits the result to the branch for that pull request, or for the base branch, and pushes it
+2. runs `TEST_SETUP_COMMAND` in a fresh worktree
+3. runs `tirion --prompt` there for that one finding
+4. [runs the tests](#checking-a-fix) on the result
+5. commits it to the branch for that pull request, or for the base branch, and pushes it
 
-If Tirion fails or changes nothing, the finding becomes `failed`, with Tirion's explanation as the reason. A git or network error leaves it `in_progress`, and the next pass continues it. The Fixer then hands over to the Gatekeeper.
+If any of that fails, or Tirion changes nothing, the finding becomes `failed` with [a short reason](#why-a-fix-failed). A git or network error leaves it `in_progress`, and the next pass continues it. The Fixer then hands over to the Gatekeeper.
 
 **Gatekeeper** (`src/agents/gatekeeper.js`) opens a PR for each branch of fixes and polls that PR's quality gate. The gate judges the whole branch, so its findings are merged or sent to you together:
 
@@ -86,6 +88,34 @@ If Tirion fails or changes nothing, the finding becomes `failed`, with Tirion's 
 It hands back to the Fixer when a finding needs another attempt. The night ends when nothing is open, or when nothing has moved for `GATE_WAIT_MINUTES`.
 
 The PR opens before the gate passes because SonarQube Cloud's Free plan analyses only the main branch and PRs into it. A gate result counts only if it's for the commit the Fixer pushed, so an old result can't pass a new attempt.
+
+## Checking a fix
+
+The Fixer runs `TEST_COMMAND` on every fix before it's pushed. A failing test fails the fix, except when:
+
+- the store holds it as an open `flaky_test` finding. Only the fix for that very test has to make it pass.
+- it also failed on the commit the fix started from. The Fixer runs the tests there too, but only when something fails.
+
+Every Tirion prompt lists the open flaky tests as well. Tirion still sometimes stops with an error because its last test run failed. The Fixer then checks the fix itself, and uses it if the tests above pass. If Tirion stopped because of another check, such as a type check, the fix fails.
+
+If the tests can't run before the fix either, for example because the repository has none, the fix is pushed unchecked and the log says so. The code is in `src/verify.js`.
+
+## Why a fix failed
+
+`reports/main.md`, the night's `summary.md`, Omega's report and `npm run status` show one short reason:
+
+| Reason | What to do |
+|---|---|
+| `setup failed` | Run `TEST_SETUP_COMMAND` in a fresh clone and fix what it reports |
+| `timed out after 15 min` | Raise `TIRION_TIMEOUT_MINUTES`, or fix the problem yourself |
+| `network denied: <command>` | Do it in `TEST_SETUP_COMMAND`, or add the host to `TIRION_ALLOW_NETWORK` if the command names one |
+| `test failed: <name>` | The fix broke this test |
+| `check failed: <command>` | Tirion couldn't get this command to pass |
+| `no change made: <explanation>` | Read the explanation. The problem may not be real |
+| `Tirion wasn't allowed to edit files` | Set `TIRION_ACCESS=workspace` |
+| `Tirion stopped: <error>` | For example, the model provider's quota is used up |
+
+What Tirion and the tests printed is in `runs/history/<finding-id>.log`, indented below the line of the failure. The code is in `src/failure.js`.
 
 ## Pull requests with fixes
 
@@ -116,7 +146,7 @@ runs/
     summary.md               what happened, and what you have to do
     run.log                  every line the crew printed
     findings/<id>.log        what changed for each finding that night
-  history/<id>.log           each finding's whole life, across all nights
+  history/<id>.log           each finding's whole life, across all nights, with the raw output of failed fixes
 ```
 
 **Read `summary.md` in the morning.** Its "What to do" list covers everything open now, including problems from earlier nights. Problems with the same cause are one task, with the command to run. The rest of the file covers only that night.
@@ -245,6 +275,7 @@ Omega's own tool journal is switched off. It refuses to repeat a step that a cra
 - Omega's usage analytics are switched off in `src/omega.js`.
 - Tirion and the test commands don't receive `SONAR_TOKEN` or `GITHUB_TOKEN`.
 - With nobody to ask, Tirion refuses whatever its access level would ask about. Fixes need `TIRION_ACCESS=workspace` or higher, or they fail with "Tirion wasn't allowed to edit files".
-- Headless Tirion refuses network access unless you allow it. Dependency upgrades usually need `TIRION_ALLOW_NETWORK`.
+- Headless Tirion refuses network access, except to the hosts in `TIRION_ALLOW_NETWORK`. That only covers commands that name the host, so `npm ci` belongs in `TEST_SETUP_COMMAND`.
+- After `TIRION_TIMEOUT_MINUTES` the crew kills Tirion and every process it started. On Windows it uses `taskkill /T`, elsewhere the process group.
 - A passing gate covers Sonar's checks on the new code. It doesn't prove that a flaky test is now stable or that a port is closed.
 - SonarQube's dependency scanning (SCA) needs a separate subscription. Without it, `cve` findings are vulnerabilities in your own code.

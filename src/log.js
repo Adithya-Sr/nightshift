@@ -7,22 +7,26 @@ export function consoleLog(message) {
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 
-function writeTransitions(dir, id, transitions) {
+const indented = (text) => text.split(/\r?\n/).map((line) => `    ${line}`.trimEnd()).join("\n");
+
+function writeTransitions(dir, id, transitions, { withOutput = false } = {}) {
   mkdirSync(dir, { recursive: true });
-  const lines = transitions.map(({ at, from_status: from, to_status: to, attempt, note }) => {
+  const lines = transitions.map(({ at, from_status: from, to_status: to, attempt, note, output }) => {
     const change = from === null ? to : `${from} -> ${to}`;
-    return `${at} ${id} ${change} attempt=${attempt}${note ? ` | ${oneLine(note)}` : ""}\n`;
+    const raw = withOutput && output ? `${indented(output)}\n` : "";
+    return `${at} ${id} ${change} attempt=${attempt}${note ? ` | ${oneLine(note)}` : ""}\n${raw}`;
   });
   replaceFile(join(dir, `${id}.log`), lines.join(""));
 }
 
 /**
  * Writes runs/history/<finding-id>.log, a finding's whole life across all nights, from the stored transitions.
+ * What a failed fix printed follows its line, indented. No other log or report shows it.
  * Each write rebuilds the whole file and renames it into place, so a kill can't leave half a line, and a
  * restart restores missing ones.
  */
 export function writeLifecycleLog(runsDir, store, id) {
-  writeTransitions(join(runsDir, "history"), id, store.transitions(id));
+  writeTransitions(join(runsDir, "history"), id, store.transitions(id), { withOutput: true });
 }
 
 /** Writes one log per finding in `transitions`, which are those of a single night. */

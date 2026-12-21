@@ -7,6 +7,12 @@ import { buildTasks, reached, renderNightSummary } from "./night-summary.js";
 import { OmegaReports, reportFolder } from "./omega-report.js";
 import { remainingErrors } from "./omega.js";
 
+/** The fixes that failed during a night, as { problem, reason }, with the last reason of each. */
+function failedFixes(transitions, { open, closed }) {
+  const reasons = new Map(transitions.filter(({ to_status: to }) => to === "failed").map(({ finding_id: id, note }) => [id, note ?? "no reason recorded"]));
+  return [...open, ...closed].filter(({ id }) => reasons.has(id)).map((problem) => ({ problem, reason: reasons.get(problem.id) }));
+}
+
 /**
  * Gives each night its own folder, runs/<night>/:
  *   summary.md     what happened and what is left for a person to do
@@ -103,6 +109,7 @@ export class NightLog {
         running,
         places,
         baseBranch,
+        failures: failedFixes(transitions, problems),
         outcome: {
           found: reached(transitions, "new"),
           merged: reached(transitions, "done"),

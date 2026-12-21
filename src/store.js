@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { reasonFromOldNote } from "./failure.js";
 
 // Every status change the crew may make. Anything else is a bug and throws.
 const ALLOWED = {
@@ -80,7 +81,8 @@ CREATE TABLE IF NOT EXISTS transitions (
   to_status TEXT NOT NULL,
   attempt INTEGER NOT NULL,
   at TEXT NOT NULL,
-  note TEXT
+  note TEXT,
+  output TEXT -- what a failed fix printed; the note is the short reason
 );
 CREATE TABLE IF NOT EXISTS finding_docs (
   finding_id TEXT PRIMARY KEY REFERENCES findings(id),
@@ -132,6 +134,21 @@ export class FindingsStore {
     this.#db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
     this.#db.exec(SCHEMA);
     this.#upgradeFindings();
+    this.#upgradeTransitions();
+  }
+
+  /** Failed fixes used to keep Tirion's raw output as their note. It moves to its own column, for the logs only. */
+  #upgradeTransitions() {
+    this.#transaction(() => {
+      const columns = this.#db.prepare("SELECT name FROM pragma_table_info('transitions')").all().map(({ name }) => name);
+      if (columns.includes("output")) return;
+      this.#db.exec("ALTER TABLE transitions ADD COLUMN output TEXT");
+      const update = this.#db.prepare("UPDATE transitions SET note = ?, output = ? WHERE seq = ?");
+      for (const { seq, note } of this.#db.prepare("SELECT seq, note FROM transitions WHERE to_status = 'failed' AND note IS NOT NULL").all()) {
+        const reason = reasonFromOldNote(note);
+        if (reason !== note) update.run(reason, note, seq);
+      }
+    });
   }
 
   /**
@@ -183,10 +200,10 @@ export class FindingsStore {
     }
   }
 
-  #recordTransition(id, from, to, attempt, at, note) {
+  #recordTransition({ id, from, to, attempt, at, note, output }) {
     this.#db
-      .prepare("INSERT INTO transitions (finding_id, from_status, to_status, attempt, at, note) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, from, to, attempt, at, note ?? null);
+      .prepare("INSERT INTO transitions (finding_id, from_status, to_status, attempt, at, note, output) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, from, to, attempt, at, note ?? null, output ?? null);
   }
 
   /**
@@ -209,7 +226,7 @@ export class FindingsStore {
       )
       .run(id, hash, type, now, now, JSON.stringify(detail), sourcePr, now);
     const created = Number(changes) === 1;
-    if (created) this.#recordTransition(id, null, "new", 0, now, "detected");
+    if (created) this.#recordTransition({ id, from: null, to: "new", attempt: 0, at: now, note: "detected" });
     else this.#markSeen(id, now);
     return { id, created };
   }
@@ -332,9 +349,10 @@ export class FindingsStore {
 
   /**
    * The same for several findings of one fix branch, all in one commit. `branchPatch` updates that branch's row in
-   * the same commit, so a finding and its branch can't disagree after a crash.
+   * the same commit, so a finding and its branch can't disagree after a crash. `note` is a short reason for the
+   * reports, and `output` is raw output that only the finding's history log shows.
    */
-  transitionAll(findings, to, { patch = {}, branchPatch, note } = {}) {
+  transitionAll(findings, to, { patch = {}, branchPatch, note, output } = {}) {
     const wrong = findings.find(({ status }) => !ALLOWED[status]?.includes(to));
     if (wrong !== undefined) throw new Error(`${wrong.id}: ${wrong.status} -> ${to} is not an allowed transition`);
     if (findings.length === 0) return [];
@@ -346,7 +364,7 @@ export class FindingsStore {
           .prepare(`UPDATE findings SET ${[...sets, "status = ?", "updated_at = ?"].join(", ")} WHERE id = ? AND status = ? AND attempt = ?`)
           .run(...values, to, now, finding.id, finding.status, finding.attempt);
         if (Number(changes) !== 1) throw new Error(`${finding.id} changed while it was being processed`);
-        this.#recordTransition(finding.id, finding.status, to, patch.attempt ?? finding.attempt, now, note);
+        this.#recordTransition({ id: finding.id, from: finding.status, to, attempt: patch.attempt ?? finding.attempt, at: now, note, output });
       }
       if (branchPatch !== undefined) {
         const forBranch = this.#patchSql(branchPatch, BRANCH_PATCHABLE);

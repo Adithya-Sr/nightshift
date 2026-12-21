@@ -1,15 +1,22 @@
-import { run, tail } from "./proc.js";
+import { exitReason, isTestCheck, rawOutput, timedOutReason, unfinishedCheck } from "./failure.js";
+import { run } from "./proc.js";
 
-/** How a failed fix's note starts when Tirion was refused an edit, and the note when it changed nothing. */
-export const EDITS_BLOCKED = "Tirion wasn't allowed to edit files";
-export const NO_CHANGES = "Tirion finished without changing any files";
+/** A run that failed. The message is a short reason, and `output` is everything Tirion printed. */
+export class TirionError extends Error {
+  constructor(reason, output) {
+    super(reason);
+    this.name = "TirionError";
+    this.output = output;
+  }
+}
 
-export function tirionArgs({ access, allowNetwork, timeoutSeconds }, prompt) {
+export function tirionArgs({ access, allowNetwork = [], timeoutSeconds }, prompt) {
   return [
     "--timeout",
     String(timeoutSeconds),
     ...(access ? ["--access", access] : []),
-    ...(allowNetwork ? [`--allow-network=${allowNetwork}`] : []),
+    // One flag for all hosts: Tirion refuses to start when it's repeated.
+    ...(allowNetwork.length > 0 ? [`--allow-network=${allowNetwork.join(",")}`] : []),
     "--prompt",
     prompt
   ];
@@ -41,28 +48,41 @@ export function reviewArgs({ timeoutSeconds }, prompt) {
 }
 
 /**
- * Runs one headless Tirion turn in `cwd`. Throws unless it exits 0. Returns its answer, and whether it was refused
- * an edit: with nobody to ask, Tirion refuses, carries on and still exits 0.
+ * Runs one headless Tirion turn in `cwd` and returns its `answer` and raw `output`. `editsBlocked` says whether it was
+ * refused an edit: with nobody to ask, Tirion refuses, carries on and still exits 0.
+ *
+ * Throws if it fails, with one exception. Tirion also exits with an error when its last test run failed, and that can
+ * be a flaky test that has nothing to do with the fix. Then `gaveUp` is the reason, and the caller has to run the
+ * tests itself before it uses the fix.
  */
 export async function runTirion(config, prompt, cwd) {
-  const { stdout, stderr } = await execute(config, tirionArgs(config, prompt), cwd);
-  return { answer: stdout.trim(), editsBlocked: wasEditRefused(stderr) };
+  return readOutcome(await execute(config, tirionArgs(config, prompt), cwd));
+}
+
+/** What runTirion returns or throws for a finished process. */
+export function readOutcome(result) {
+  const output = rawOutput(result);
+  const outcome = { answer: result.stdout.trim(), editsBlocked: wasEditRefused(result.stderr), output };
+  if (result.code === 0) return outcome;
+  const reason = exitReason(result.code, output);
+  const check = unfinishedCheck(output);
+  if (check === undefined || !isTestCheck(check)) throw new TirionError(reason, output);
+  return { ...outcome, gaveUp: reason };
 }
 
 export const wasEditRefused = (stderr) => /^tool: .*, denied: .*capability=edit\b/m.test(stderr);
-
-/** Why a fix that changed nothing failed, in Tirion's own words where it gave any. */
-export function noChangesReason({ answer, editsBlocked } = {}) {
-  return `${editsBlocked ? EDITS_BLOCKED : NO_CHANGES}${answer ? `. It said: ${answer.slice(0, 2000)}` : ""}`;
-}
 
 /**
  * Runs one read-only Tirion turn in `cwd` and returns the JSON it answers with. The answer is checked here
  * because Tirion's own --output-schema is refused for some providers, Claude Code among them.
  */
 export async function runTirionReview(config, prompt, schema, cwd) {
-  const { stdout } = await execute(config, reviewArgs(config, prompt), cwd);
-  return parseAnswer(JSON.parse(stdout).final_text ?? "", schema);
+  const result = await execute(config, reviewArgs(config, prompt), cwd);
+  if (result.code !== 0) {
+    const output = rawOutput(result);
+    throw new TirionError(exitReason(result.code, output), output);
+  }
+  return parseAnswer(JSON.parse(result.stdout).final_text ?? "", schema);
 }
 
 /** Reads the JSON object in an answer, whether or not there is text or a code fence around it. */
@@ -101,12 +121,11 @@ function first(items, check) {
   return undefined;
 }
 
-async function execute(config, args, cwd) {
-  // Tirion stops itself at --timeout. The extra minute is for a process that doesn't.
-  const result = await run(config.bin, args, { cwd, timeoutMs: (config.timeoutSeconds + 60) * 1000 });
-  if (result.code !== 0) {
-    const reason = result.timedOut || result.code === 143 ? "timed out" : `exited with code ${result.code}`;
-    throw new Error(`Tirion ${reason}: ${tail(result)}`);
-  }
+/** Runs Tirion to completion, whatever its exit code. Throws only if it can't start or runs past the deadline. */
+export async function execute(config, args, cwd) {
+  // Tirion also gets --timeout, so it can plan its time, but it can keep waiting for its own background tasks after
+  // that. The deadline is therefore enforced here.
+  const result = await run(config.bin, args, { cwd, timeoutMs: config.timeoutSeconds * 1000 });
+  if (result.timedOut || result.code === 143) throw new TirionError(timedOutReason(config.timeoutSeconds), rawOutput(result));
   return result;
 }
