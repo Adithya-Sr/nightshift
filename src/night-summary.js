@@ -1,5 +1,6 @@
 import { EDITS_BLOCKED, NO_CHANGES } from "./failure.js";
 import { placesTable } from "./fix-prs.js";
+import { NOT_REPRODUCED } from "./proof.js";
 import { byImportance, cell, count, line, place, whatWasChecked } from "./markdown.js";
 
 const MAX_REASON = 300;
@@ -60,7 +61,16 @@ export function buildTasks({ open, errors, running }) {
     (n) => `Review ${count(n, "pull request")} with fixes`,
     pulls.map(([number, fixed]) => `- [ ] PR #${number}, ${count(fixed.length, "fix", "fixes")} for ${line(fixed[0].origin ?? "the base branch")}: ${short(reason(fixed[0]))}`).join("\n")
   );
-  const risky = human.filter(({ finding }) => finding.pr_number === null);
+  const isUnreproduced = ({ note }) => note.startsWith(NOT_REPRODUCED);
+  const unreproduced = human.filter(isUnreproduced);
+  add(
+    unreproduced,
+    (n) => `Check ${count(n, "finding")} that no test could reproduce`,
+    "Tirion couldn't write a test that fails before its fix, so the crew pushed nothing. The finding may be wrong. If it's real, fix it yourself or send it back:",
+    requeueCommand(unreproduced),
+    list(unreproduced, ({ finding }) => finding.proof?.reason)
+  );
+  const risky = human.filter((problem) => problem.finding.pr_number === null && !isUnreproduced(problem));
   add(
     risky,
     (n) => `Decide on ${count(n, "risky problem")}`,

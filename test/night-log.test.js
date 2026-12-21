@@ -19,7 +19,7 @@ function setUp(t) {
   const state = { issues: [], fixes: false, outcome: undefined, now: "2026-03-01T12:00:00Z" };
   const pull = { number: 7, state: "open", merged: false, mergeable_state: "clean", head: { sha: HEAD } };
   const ctx = {
-    config: { ...loadConfig({ NIGHTSHIFT_HOME: dir, SONAR_TOKEN: "t", SONAR_PROJECT_KEY: "p" }), pollMs: 1 },
+    config: { ...loadConfig({ NIGHTSHIFT_HOME: dir, SONAR_TOKEN: "t", SONAR_PROJECT_KEY: "p", PROOF_TESTS: "FALSE" }), pollMs: 1 },
     store: tempStore(t),
     runStore: new InMemoryDurableRunStore(),
     sonar: {

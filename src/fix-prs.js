@@ -1,5 +1,6 @@
 import { count, line } from "./markdown.js";
 import { pathOf } from "./problems.js";
+import { proofText } from "./proof.js";
 
 // The crew opens one fix pull request per place it checks: one for each pull request with bugs, which merges into
 // that pull request's branch, and one for all the bugs that are already in the base branch.
@@ -22,7 +23,7 @@ export function isCrewPull(pull, repository, store) {
 export const sourceName = (source) => `PR #${source.number} by ${source.author}`;
 
 /** Title and description of a fix PR. They name no vulnerability, because the repository may be public. */
-export function describeFixPull({ source, base, members, needsReview }) {
+export function describeFixPull({ source, base, members, needsReview, gate }) {
   const problems = count(members.length, "problem");
   const place = ({ detail }) => detail.file ?? (detail.component && pathOf(detail.component));
   const about =
@@ -35,7 +36,12 @@ export function describeFixPull({ source, base, members, needsReview }) {
       `The night shift crew found ${problems} and fixed each one in its own commit.`,
       [...about, `- **Merges into:** \`${base}\``].join("\n"),
       "## Fixed here",
-      members.map((finding) => `- \`${finding.id}\`${place(finding) ? ` in \`${place(finding)}\`` : ""}`).join("\n"),
+      members
+        .map((finding) => {
+          const proof = proofText(finding.proof, finding, gate);
+          return `- \`${finding.id}\`${place(finding) ? ` in \`${place(finding)}\`` : ""}${proof ? `: ${proof}` : ""}`;
+        })
+        .join("\n"),
       needsReview
         ? "At least one of these is high risk, so a person has to review and merge this."
         : "The crew merges this only after the SonarQube Cloud quality gate passes. If SonarQube Cloud doesn't analyse it, a person has to merge it."

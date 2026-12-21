@@ -120,6 +120,7 @@ function details(p, index, rules) {
       `- **Severity:** ${p.severity ?? "not rated"}`,
       `- **Where:** ${place(p)}`,
       `- **Found by:** ${p.source}${ruleReference(p, rules)}`,
+      ...(p.proof ? [`- **Proof:** ${line(p.proof)}`] : []),
       ...(p.id ? [`- **Finding:** \`${p.id}\``] : []),
       ...(p.url ? [`- **Link:** ${p.url}`] : [])
     ].join("\n"),

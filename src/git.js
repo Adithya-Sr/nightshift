@@ -122,6 +122,11 @@ export class GitRepo {
     for (const name of names) await this.removeWorktree(join(this.worktreesDir, name));
   }
 
+  /** The paths that the commit checked out in `dir` changes since `baseSha`. */
+  async changedFiles(dir, baseSha) {
+    return (await this.#git(["diff", "--name-only", "--no-renames", "-z", baseSha, "HEAD"], dir)).split("\0").filter(Boolean);
+  }
+
   async isClean(dir) {
     return (await this.#git(["status", "--porcelain"], dir)) === "";
   }

@@ -33,15 +33,19 @@ export function createGatekeeper({ config, store, sonar, github, log, logError =
   const needsReview = (finding) => config.guardrails && (finding.risk === "high" || riskReasons(finding, config.risk).length > 0);
 
   /** Finds or opens the branch's PR, and keeps its description in step with the fixes it holds. */
+  const describe = (row, members, gate) =>
+    describeFixPull({
+      source: row.source_pr === null ? undefined : store.source(row.source_pr),
+      base: row.base ?? config.baseBranch,
+      members,
+      needsReview: members.some(needsReview),
+      gate
+    });
+
   const ensurePullRequest = async (row, members) => {
     if (row.pr_number !== null && row.described === members.length) return row;
     const base = row.base ?? config.baseBranch;
-    const text = describeFixPull({
-      source: row.source_pr === null ? undefined : store.source(row.source_pr),
-      base,
-      members,
-      needsReview: members.some(needsReview)
-    });
+    const text = describe(row, members);
     const known = row.pr_number === null ? await github.findPullRequest(row.branch, base, row.head_sha) : { number: row.pr_number, html_url: row.pr_url };
     if (known !== undefined) await github.updatePullRequest(known.number, text);
     // A crash right after opening it is safe: the next poll finds it.
@@ -92,6 +96,8 @@ export function createGatekeeper({ config, store, sonar, github, log, logError =
       needsHuman(row, held, `the gate passed, but ${label} has merge conflicts`);
       return;
     }
+    // The description shows each fix's proof, which ends with the gate.
+    if (members.some(({ proof }) => proof?.status === "proven")) await github.updatePullRequest(pull.number, describe(row, members, "PASS"));
     const risky = members.filter(needsReview);
     if (risky.length > 0) {
       for (const { id, risk } of risky) if (risk !== "high") store.update(id, { risk: "high" });

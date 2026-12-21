@@ -139,6 +139,22 @@ Every Tirion prompt lists the open flaky tests as well. Tirion still sometimes s
 
 If the tests can't run before the fix either, for example because the repository has none, the fix is pushed unchecked and the log says so. The code is in `src/verify.js`.
 
+## Proof-of-exploit fixes
+
+With `PROOF_TESTS=TRUE`, the default, a fix of a vulnerability or a bug, from SonarQube Cloud or from Tirion's review, has to prove the problem first:
+
+1. Tirion's prompt asks for a regression test in the repository's own test style, whose name starts with `nightshift:`, that reproduces the problem. For a bug from Tirion's review it gets the "when it happens" scenario. Then it fixes the code.
+2. The Fixer copies only the files with the new test onto the commit the fix started from, in a fresh worktree, and runs `TEST_COMMAND`. The `nightshift:` test has to fail there.
+3. On the fix, the `nightshift:` test has to pass, and the other tests too, except [known flaky ones](#checking-a-fix).
+
+The result is stored with the finding, as "reproduced on main: failed as expected; on the fix: passed". The PR's description and the reports show it as `reproduced ❌ -> fixed ✅ -> Sonar gate ✅`, or `Sonar gate pending` until the gate passes.
+
+If no `nightshift:` test fails before the fix, or Tirion couldn't write one, nothing is pushed. The finding becomes `needs_human` with the note "couldn't reproduce: the finding may be wrong", and the night's summary lists it. A bug from Tirion's review is then marked "(unconfirmed)" in the reports. `npm run requeue -- <id>` tries again.
+
+Some findings skip the proof, and the reports say why: those in GitHub Actions or repository settings (`.github/`), style sheets, dependency manifests, configuration files and documentation, and those that aren't in one file. Other kinds of finding, such as flaky tests, hotspots and code smells, get no proof. Neither does a correction after a failed gate, which keeps the proof of the fix it corrects.
+
+The crew can't tell a test that reproduces the problem from one that only fails on the old code because it can't load there, for example because it imports a function the fix adds. Both count as a reproduction. The code is in `src/proof.js`.
+
 ## Why a fix failed
 
 `reports/main.md`, the night's `summary.md`, Omega's report and `npm run status` show one short reason:
@@ -149,6 +165,7 @@ If the tests can't run before the fix either, for example because the repository
 | `timed out after 15 min` | Raise `TIRION_TIMEOUT_MINUTES`, or fix the problem yourself |
 | `network denied: <command>` | Do it in `TEST_SETUP_COMMAND`, or add the host to `TIRION_ALLOW_NETWORK` if the command names one |
 | `test failed: <name>` | The fix broke this test |
+| `proof failed: <why>` | The `nightshift:` test didn't pass on the fix |
 | `check failed: <command>` | Tirion couldn't get this command to pass |
 | `no change made: <explanation>` | Read the explanation. The problem may not be real |
 | `Tirion wasn't allowed to edit files` | Set `TIRION_ACCESS=workspace` |
@@ -301,6 +318,7 @@ Scanner          Fixer                           Gatekeeper
                                         └──► awaiting_approval ──► done, needs_human or retry
 
   new or retry ── triage: high risk ──► needs_human     (only with GUARDRAILS=TRUE)
+  in_progress ── no test reproduces the problem ──► needs_human     (only with PROOF_TESTS=TRUE)
   a bug in a pull request ── closed, or the bug is gone ──► dropped
 ```
 

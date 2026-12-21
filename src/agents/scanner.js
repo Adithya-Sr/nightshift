@@ -96,6 +96,7 @@ export function createScanner(ctx) {
               detail: {
                 issue: issue.key,
                 rule: issue.rule,
+                issueType: issue.type,
                 severity: issue.severity,
                 impacts: issue.impacts ?? [],
                 message: issue.message,

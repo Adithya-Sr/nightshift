@@ -18,11 +18,13 @@ const loaded = loadConfig();
 const config = { ...loaded, pollMs: 20, tests: { ...loaded.tests, runs: 1 } };
 const killAfter = Number(process.env.KILL_AFTER);
 let count = 0;
+// Side effects while a fix is checked, before its branch moves, are named with @verify.
+let inVerify = false;
 
 function effect(name) {
   count += 1;
   if (count !== killAfter) return;
-  appendFileSync(join(config.dataDir, "killed-after"), name);
+  appendFileSync(join(config.dataDir, "killed-after"), inVerify ? `${name}@verify` : name);
   process.kill(process.pid, "SIGKILL");
 }
 
@@ -55,6 +57,8 @@ const fake = {
   tirion: async (prompt, cwd) => {
     appendFileSync(join(config.dataDir, "tirion-runs"), "x");
     writeFileSync(join(cwd, "app.js"), `fixed ${Math.random()}\n`);
+    // The proof test, which the test command reports as failing until app.js is fixed.
+    writeFileSync(join(cwd, "proof.txt"), "nightshift: reproduces\n");
   }
 };
 killable(fake, ["tirion"]);
@@ -64,7 +68,12 @@ const repo = new GitRepo(config);
 const commitFix = repo.commitFix.bind(repo);
 repo.commitFix = (dir, branch, baseSha, message, verify) =>
   commitFix(dir, branch, baseSha, message, async () => {
-    await verify();
+    inVerify = true;
+    try {
+      await verify();
+    } finally {
+      inVerify = false;
+    }
     effect("verify");
   });
 

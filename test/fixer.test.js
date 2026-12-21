@@ -19,7 +19,7 @@ const runFixer = (ctx) => runAlone(createFixer(ctx));
 function fixerContext(t, tirion, { files = {}, env = {} } = {}) {
   const dir = tempDir(t);
   const { origin, repoPath } = createRepo(dir, { "app.js": "old\n", ...files });
-  const config = { ...loadConfig({ TARGET_REPO_PATH: repoPath, ...env }), dataDir: join(dir, "data") };
+  const config = { ...loadConfig({ TARGET_REPO_PATH: repoPath, PROOF_TESTS: "FALSE", ...env }), dataDir: join(dir, "data") };
   const store = tempStore(t);
   return { origin, repoPath, ctx: { config, store, git: new GitRepo(config), tirion, log: () => {} } };
 }
