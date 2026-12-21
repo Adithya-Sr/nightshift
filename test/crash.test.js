@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SqliteDurableRunStore } from "@future-agi/omega-core";
+import { Lessons } from "../src/lessons.js";
 import { reportFolder } from "../src/omega-report.js";
 import { FindingsStore } from "../src/store.js";
 import { GIT_ENV, createRepo, git, tempDir } from "./helpers.js";
@@ -149,6 +150,12 @@ async function crashAndResume(t, killAfter) {
   assert.match(summary, /\*\*Status:\*\* Finished/, where);
   assert.match(summary, /new → in_progress → pending_gate → retry → in_progress → pending_gate → done/, where);
   assert.equal(readFileSync(join(nightDir, "findings", `${findings[0].id}.log`), "utf8").trim().split("\n").length, history.length, where);
+  // The failed gate is one lesson, however often its step ran, and the second attempt was given it.
+  const lessons = await Lessons.open(join(dir, ".nightshift", "memory", "lessons.sqlite"), { repository: "o/r" });
+  const learned = await lessons.since("");
+  lessons.close();
+  assert.deepEqual(learned.map(({ event }) => event), ["gate failed"], where);
+  assert.deepEqual(history.filter(({ lessons: used }) => used).map(({ to_status: status }) => status), ["pending_gate"], where);
   // Its event log has every status change once and in order, and at most one restart.
   const nightLog = readFileSync(join(nightDir, "night.log"), "utf8");
   const changes = [...nightLog.matchAll(new RegExp(`Z ${findings[0].id} (?:\\w+ -> )?(\\w+) attempt=`, "g"))].map(([, status]) => status);
@@ -190,7 +197,7 @@ test("killed after any side effect, the crew resumes without losing or repeating
   await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, worker));
   if (failures.length > 0) throw failures[0];
   t.diagnostic(`${kills} kills, after: ${[...covered].join(", ")}`);
-  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "addFixBranch", "transitionAll", "savePullRequest", "update", "tirion", "verify", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
+  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "addFixBranch", "transitionAll", "savePullRequest", "update", "tirion", "verify", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest", "lessons.record"]) {
     assert.ok(covered.has(name), `never killed after ${name}`);
   }
 });

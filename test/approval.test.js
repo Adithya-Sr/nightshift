@@ -82,7 +82,7 @@ test("approve after a crash between the merge and its record doesn't merge again
 
 test("reject leaves the PR to a person, and a requeue tells Tirion why", async (t) => {
   const { ctx, store, id, merges, note } = await setUp(t);
-  rejectFix(ctx, id, "breaks the login page");
+  await rejectFix(ctx, id, "breaks the login page");
   assert.deepEqual([store.get(id).status, note(), merges], ["needs_human", "rejected by a person: breaks the login page", []]);
   requeueFindings(store, [id]);
   assert.equal(store.get(id).status, "retry");

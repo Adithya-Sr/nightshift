@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS transitions (
   attempt INTEGER NOT NULL,
   at TEXT NOT NULL,
   note TEXT,
-  output TEXT -- what a failed fix printed; the note is the short reason
+  output TEXT, -- what a failed fix printed; the note is the short reason
+  lessons TEXT -- JSON, the lessons from Omega's memory that the Tirion run before this change used
 );
 CREATE TABLE IF NOT EXISTS finding_docs (
   finding_id TEXT PRIMARY KEY REFERENCES findings(id),
@@ -106,7 +107,7 @@ CREATE TABLE IF NOT EXISTS scan_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-`; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since, check_<step>, night:<night> and open_night, each as JSON.
+`; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since, check_<step>, night:<night>, open_night and lessons_given:<finding>:<attempt>, each as JSON.
 
 /** JSON with sorted keys, so equal content always hashes the same. */
 function canonical(value) {
@@ -142,6 +143,7 @@ export class FindingsStore {
   #upgradeTransitions() {
     this.#transaction(() => {
       const columns = this.#db.prepare("SELECT name FROM pragma_table_info('transitions')").all().map(({ name }) => name);
+      if (!columns.includes("lessons")) this.#db.exec("ALTER TABLE transitions ADD COLUMN lessons TEXT");
       if (columns.includes("output")) return;
       this.#db.exec("ALTER TABLE transitions ADD COLUMN output TEXT");
       const update = this.#db.prepare("UPDATE transitions SET note = ?, output = ? WHERE seq = ?");
@@ -211,10 +213,10 @@ export class FindingsStore {
     }
   }
 
-  #recordTransition({ id, from, to, attempt, at, note, output }) {
+  #recordTransition({ id, from, to, attempt, at, note, output, lessons }) {
     this.#db
-      .prepare("INSERT INTO transitions (finding_id, from_status, to_status, attempt, at, note, output) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(id, from, to, attempt, at, note ?? null, output ?? null);
+      .prepare("INSERT INTO transitions (finding_id, from_status, to_status, attempt, at, note, output, lessons) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, from, to, attempt, at, note ?? null, output ?? null, lessons?.length > 0 ? JSON.stringify(lessons) : null);
   }
 
   /**
@@ -361,9 +363,10 @@ export class FindingsStore {
   /**
    * The same for several findings of one fix branch, all in one commit. `branchPatch` updates that branch's row in
    * the same commit, so a finding and its branch can't disagree after a crash. `note` is a short reason for the
-   * reports, and `output` is raw output that only the finding's history log shows.
+   * reports, and `output` is raw output that only the finding's history log shows. `lessons` are the lessons, as
+   * [{ id, text }], that the Tirion run which led to this change was given.
    */
-  transitionAll(findings, to, { patch = {}, branchPatch, note, output } = {}) {
+  transitionAll(findings, to, { patch = {}, branchPatch, note, output, lessons } = {}) {
     const wrong = findings.find(({ status }) => !ALLOWED[status]?.includes(to));
     if (wrong !== undefined) throw new Error(`${wrong.id}: ${wrong.status} -> ${to} is not an allowed transition`);
     if (findings.length === 0) return [];
@@ -375,7 +378,7 @@ export class FindingsStore {
           .prepare(`UPDATE findings SET ${[...sets, "status = ?", "updated_at = ?"].join(", ")} WHERE id = ? AND status = ? AND attempt = ?`)
           .run(...values, to, now, finding.id, finding.status, finding.attempt);
         if (Number(changes) !== 1) throw new Error(`${finding.id} changed while it was being processed`);
-        this.#recordTransition({ id: finding.id, from: finding.status, to, attempt: patch.attempt ?? finding.attempt, at: now, note, output });
+        this.#recordTransition({ id: finding.id, from: finding.status, to, attempt: patch.attempt ?? finding.attempt, at: now, note, output, lessons });
       }
       if (branchPatch !== undefined) {
         const forBranch = this.#patchSql(branchPatch, BRANCH_PATCHABLE);
@@ -509,6 +512,10 @@ export class FindingsStore {
     this.#db
       .prepare("INSERT INTO scan_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
       .run(key, JSON.stringify(value));
+  }
+
+  deleteScanState(key) {
+    this.#db.prepare("DELETE FROM scan_state WHERE key = ?").run(key);
   }
 
   startScan() {

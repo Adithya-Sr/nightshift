@@ -3,6 +3,7 @@ import { checkedPlaces, describeFixPull, describeFixes } from "../fix-prs.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { pathOf } from "../problems.js";
+import { NO_LESSONS, closedLesson, gateLesson } from "../lessons.js";
 import { GATE_PASSED_NOTE, riskReasons } from "../risk.js";
 import { UNTIMED } from "../shift.js";
 
@@ -19,7 +20,7 @@ const isAwaiting = ({ status }) => status === "awaiting_approval";
  * In a timed night it never ends the night early. It keeps polling until the next scan is due or there is something to
  * fix, and hands over. Each poll's outcome is stored before it waits, so a crash while waiting repeats nothing.
  */
-export function createGatekeeper({ config, store, sonar, github, log, logError = log, shift = UNTIMED, now = () => new Date(), sleep = delay }) {
+export function createGatekeeper({ config, store, sonar, github, log, logError = log, shift = UNTIMED, now = () => new Date(), sleep = delay, lessons = NO_LESSONS }) {
   const startedAt = now().getTime();
 
   const needsHuman = (row, held, reason, branchPatch) => {
@@ -105,9 +106,24 @@ export function createGatekeeper({ config, store, sonar, github, log, logError =
     log(`gatekeeper: ${label} passed and was merged, with ${count(held.length, "fix", "fixes")}`);
   };
 
+  /**
+   * One lesson per rule, or per type for findings without one, that the branch's findings break. Stored before the
+   * status changes, under a key of the event, so that a step repeated after a crash doesn't store it twice.
+   */
+  const learn = async (held, { key, event, text }) => {
+    const kinds = new Map(held.map((finding) => [finding.detail.rule ?? finding.type, finding]));
+    for (const [kind, finding] of kinds) await lessons.record(finding, { key: `${key}:${kind}`, event, text });
+  };
+
+  const settleClosed = async (row, held, pull) => {
+    await learn(held, { key: `closed:${row.branch}:${pull.number}`, event: "PR closed", text: closedLesson(pull.number) });
+    needsHuman(row, held, `PR #${pull.number} was closed without being merged`);
+  };
+
   const settleFailed = async (row, held, pull) => {
     const detail = await sonar.gateFailureDetail(pull.number);
     const failedGates = row.failed_gates + 1;
+    await learn(held, { key: `gate:${row.branch}:${failedGates}`, event: "gate failed", text: gateLesson(detail) });
     const branchPatch = { failed_gates: failedGates, failure_context: detail };
     const note = `gate failed (${failedGates} of ${config.retryLimit}): ${detail}`;
     if (failedGates >= config.retryLimit) {
@@ -133,7 +149,7 @@ export function createGatekeeper({ config, store, sonar, github, log, logError =
     if (pull.merged) {
       settleMerged(row, held, pull);
     } else if (pull.state === "closed") {
-      needsHuman(row, held, `PR #${pull.number} was closed without being merged`);
+      await settleClosed(row, held, pull);
     } else if (pull.head.sha === row.head_sha) {
       const gate = await sonar.pullRequestGate(pull.number, row.head_sha);
       savePolls(gate.result);

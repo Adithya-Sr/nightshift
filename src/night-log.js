@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { checkedPlaces } from "./fix-prs.js";
 import { replaceFile, writeNightFindingLogs } from "./log.js";
 import { collectProblems, readChecks } from "./main-report.js";
+import { NO_LESSONS, lessonsUsed } from "./lessons.js";
 import { morningSections } from "./morning.js";
 import { NightEvents } from "./night-events.js";
 import { buildTasks, reached, renderNightSummary } from "./night-summary.js";
@@ -25,12 +27,15 @@ export class NightLog {
   #print;
   #now;
   #events;
+  #lessons;
+  #run; // The Omega run at work, for the trace events of its lessons.
   #night;
   #omegaReports;
   #omegaReport; // The path of the last report, if it could be written.
 
-  constructor({ config, store, runStore, log, now = () => new Date(), every }) {
+  constructor({ config, store, runStore, log, now = () => new Date(), every, lessons = NO_LESSONS }) {
     this.#now = now;
+    this.#lessons = lessons;
     this.#events = new NightEvents({ store, runsDir: config.runsDir, print: log, now, every });
     this.#omegaReports = new OmegaReports({ reportsDir: config.omegaReportsDir, log });
     this.#config = config;
@@ -73,6 +78,23 @@ export class NightLog {
     this.#events.attemptRepeated(id);
   }
 
+  /**
+   * Records a use of Omega's memory, such as `memory.recalled`, as an event of the run at work in Omega's trace, so that
+   * it is in omega-logs/timeline.log. Its time is the real time, like that of Omega's own events.
+   */
+  async traceMemory(kind, data) {
+    const run = this.#run;
+    if (run === undefined) return;
+    await this.#omegaReports.trace.record({
+      id: `memory-${randomUUID()}`,
+      traceId: run.traceId,
+      runId: run.id,
+      kind,
+      timestamp: new Date().toISOString(),
+      data: { agentId: run.agent.id, ...data }
+    });
+  }
+
   /** Called before each agent of a night starts. The start time is stored first, because a timed night ends by it. */
   async agentStarted(run) {
     const { night } = run.metadata;
@@ -81,6 +103,7 @@ export class NightLog {
     if (isNew) this.#store.setScanState(key, { startedAt: this.#now().toISOString(), afterSeq: this.#store.lastTransitionSeq() });
     this.#store.setScanState("open_night", night);
     this.#night = night;
+    this.#run = run;
     this.#events.open(night);
     if (isNew) this.#events.started();
     this.#events.agentStarted(run);
@@ -117,6 +140,7 @@ export class NightLog {
     this.#omegaReports.close();
     this.#store.setScanState("open_night", null);
     this.#night = undefined;
+    this.#run = undefined;
   }
 
   /** The night's gaps, with how many of the findings each one cut off still wait to be picked up. */
@@ -139,6 +163,11 @@ export class NightLog {
       const places = checkedPlaces(this.#store, startedAt);
       const { baseBranch } = this.#config;
       const awaiting = problems.open.filter(({ finding }) => finding.status === "awaiting_approval").length;
+      const learned = {
+        // A memory store that can't be read costs this section, not the report.
+        recorded: await this.#lessons.since(startedAt).catch(() => []),
+        used: transitions.filter(({ lessons }) => lessons).map((change) => ({ findingId: change.finding_id, attempt: change.attempt, lessons: lessonsUsed(change) }))
+      };
       // First, because it handles its own errors: one folder that can't be written doesn't cost the other.
       this.#omegaReport = await this.#omegaReports.write({
         night,
@@ -149,6 +178,7 @@ export class NightLog {
         places,
         baseBranch,
         sections: morningSections({ store: this.#store, transitions, ...problems }),
+        learned,
         outcome: {
           found: reached(transitions, "new"),
           merged: reached(transitions, "done"),

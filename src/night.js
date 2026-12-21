@@ -12,6 +12,7 @@ import { createGatekeeper } from "./agents/gatekeeper.js";
 import { createScanner } from "./agents/scanner.js";
 import { NightLog } from "./night-log.js";
 import { reportFolder } from "./omega-report.js";
+import { NO_LESSONS, tracedLessons } from "./lessons.js";
 import { createShift } from "./shift.js";
 import { NO_TRACE, createRuntime, remainingErrors } from "./omega.js";
 
@@ -120,6 +121,8 @@ export function createNight(crewCtx, { now = () => new Date(), watch = false, sl
     log: nightLog.log,
     logError: nightLog.logError,
     onAttemptRepeated: (id) => nightLog.attemptRepeated(id),
+    // Every recall and new lesson becomes an Omega trace event of the run that made it.
+    lessons: tracedLessons(crewCtx.lessons ?? NO_LESSONS, (kind, data) => nightLog.traceMemory(kind, data)),
     tirion: (prompt, cwd, label) => nightLog.timeTirion(label, () => crewCtx.tirion(prompt, cwd)),
     tirionReview: (prompt, schema, cwd, label) => nightLog.timeTirion(label, () => crewCtx.tirionReview(prompt, schema, cwd))
   };

@@ -1,3 +1,4 @@
+import { NO_LESSONS, rejectedLesson } from "./lessons.js";
 import { count } from "./markdown.js";
 
 const isAwaiting = ({ status }) => status === "awaiting_approval";
@@ -44,9 +45,10 @@ export async function approveFix({ store, github, sonar }, id) {
 }
 
 /** Leaves the pull request of a finding to a person. The reason is what Tirion gets to correct if it's requeued. */
-export function rejectFix({ store }, id, reason) {
+export async function rejectFix({ store, lessons = NO_LESSONS }, id, reason) {
   const { row, held } = awaitingBranch(store, id);
   const why = reason || "no reason given";
+  for (const finding of held) await lessons.record(finding, { key: `rejected:${finding.id}:${finding.attempt}`, event: "PR rejected", text: rejectedLesson(why) });
   store.transitionAll(held, "needs_human", { note: `rejected by a person: ${why}`, branchPatch: { failure_context: `A reviewer rejected this fix: ${why}` } });
   return `PR #${row.pr_number} was rejected, with ${count(held.length, "fix", "fixes")}. It's still open on GitHub`;
 }
