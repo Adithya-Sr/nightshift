@@ -5,6 +5,7 @@ import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { buildPrompt } from "../prompts.js";
 import { NO_LESSONS, fixFailedLesson } from "../lessons.js";
+import { NOT_REPRODUCED, findProofFiles, notPassingOnFix, notReproducedOnBase, proofPlan, runOnBase } from "../proof.js";
 import { TRIAGE_NOTE, riskReasons } from "../risk.js";
 import { UNTIMED } from "../shift.js";
 import { verifyFix } from "../verify.js";
@@ -18,6 +19,14 @@ class FixFailed extends Error {
     super(reason);
     this.name = "FixFailed";
     this.output = output;
+  }
+}
+
+/** No test could show the problem, so the fix isn't pushed and a person decides whether the finding is real. */
+class NotReproduced extends FixFailed {
+  constructor(reason, output) {
+    super(reason, output);
+    this.name = "NotReproduced";
   }
 }
 
@@ -49,6 +58,23 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
     save: (finding, lessons) => store.setScanState(givenKey(finding), lessons),
     take: (finding) => store.getScanState(givenKey(finding)),
     forget: (finding) => store.deleteScanState(givenKey(finding))
+  };
+  // The same for an attempt's proof, which is checked before the branch moves and stored with pending_gate.
+  const proofKey = ({ id, attempt }) => `proof:${id}:${attempt}`;
+
+  /** Whether this attempt needs a proof. A correction of a failed gate keeps the proof of the fix it corrects. */
+  const planFor = (finding) => (isCorrection(finding) ? undefined : proofPlan(finding, config.proofTests));
+
+  /** Throws NotReproduced unless the fix's new proof test fails on `baseSha`. */
+  const reproduce = async (finding, dir, baseSha, outcome) => {
+    const files = await findProofFiles(git, dir, baseSha);
+    if (files.length === 0) throw new NotReproduced("Tirion added no test named nightshift:", outcome?.output);
+    log(`fixer: ${finding.id} running its proof test on the base commit`);
+    const before = await runOnBase({ git, tests: config.tests, baseSha, files }).catch((error) => {
+      throw new FixFailed("couldn't check the proof: setup failed on the base commit", error.message);
+    });
+    const reason = notReproducedOnBase(before);
+    if (reason !== undefined) throw new NotReproduced(reason, before.output);
   };
 
   /**
@@ -89,12 +115,21 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
   };
 
   /** Throws unless the tests show that a fix broke nothing. `outcome` is what Tirion returned. */
-  const checkTests = async (finding, dir, baseSha, outcome) => {
+  const checkTests = async (finding, dir, baseSha, outcome, base) => {
+    const plan = planFor(finding);
+    if (plan?.run) await reproduce(finding, dir, baseSha, outcome);
     const flaky = knownFlakyTests(store);
     const own = flaky.find(({ id }) => id === finding.id);
     log(`fixer: ${finding.id} running the tests on the fix`);
-    const { status, reason, output } = await verifyFix({ git, tests: config.tests, dir, baseSha, flaky, own });
+    const { status, reason, output, results = [] } = await verifyFix({ git, tests: config.tests, dir, baseSha, flaky, own });
     if (status === "failed") throw new FixFailed(reason, [outcome?.output, output].filter(Boolean).join("\n\n"));
+    if (plan?.run) {
+      const failure = status === "passed" ? notPassingOnFix(results) : `the tests can't run on the fix: ${reason}`;
+      if (failure !== undefined) throw new FixFailed(`proof failed: ${failure}`, output);
+      store.setScanState(proofKey(finding), { status: "proven", text: `reproduced on ${base}: failed as expected; on the fix: passed` });
+      return;
+    }
+    if (plan?.skip) store.setScanState(proofKey(finding), { status: "skipped", reason: plan.skip });
     if (status === "passed") return;
     // Tirion couldn't get its own test run to pass either, so nothing speaks for this fix.
     if (outcome?.gaveUp) throw new FixFailed(outcome.gaveUp, outcome.output);
@@ -119,13 +154,17 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
       const recalled = await lessons.recall(finding);
       given.save(finding, recalled);
       if (recalled.length > 0) log(`fixer: ${finding.id} gets ${recalled.length} lesson(s) from earlier attempts`);
-      const prompt = buildPrompt(finding, isCorrection(finding) ? failure : null, knownFlakyTests(store), recalled);
+      const prompt = buildPrompt(finding, isCorrection(finding) ? failure : null, knownFlakyTests(store), recalled, { proof: Boolean(planFor(finding)?.run) });
       const outcome = await tirion(prompt, dir, `${finding.id} attempt ${finding.attempt}`).catch(asFixFailure);
       // The message names no vulnerability, because the branch may be public before the fix is merged.
       const message = `Fix ${finding.id}\n\nNightshift-Attempt: ${finding.attempt}`;
-      const verify = () => checkTests(finding, dir, baseSha, outcome);
+      const verify = () => checkTests(finding, dir, baseSha, outcome, base ?? config.baseBranch);
       const sha = await git.commitFix(dir, finding.branch, baseSha, message, verify).catch(asFixFailure);
-      if (sha === undefined) throw new FixFailed(noChangesReason(outcome), outcome?.output ?? outcome?.answer);
+      if (sha === undefined) {
+        // Asked to change nothing when it can't reproduce the problem.
+        if (planFor(finding)?.run && !outcome?.editsBlocked) throw new NotReproduced("Tirion couldn't write a test that fails before the fix", outcome?.output ?? outcome?.answer);
+        throw new FixFailed(noChangesReason(outcome), outcome?.output ?? outcome?.answer);
+      }
       await submitForGate(finding, sha, "fix committed and pushed");
     } finally {
       if (dir !== undefined) await git.removeWorktree(dir);
@@ -134,30 +173,39 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
 
   const submitForGate = async (finding, sha, note) => {
     await git.push(finding.branch, sha);
+    const proof = store.getScanState(proofKey(finding));
     store.transition(finding, "pending_gate", {
-      patch: { head_sha: sha },
+      patch: { head_sha: sha, ...(proof === undefined ? {} : { proof }) },
       // A new fix can join a branch that still has a failed gate to correct. That correction needs the gate's report.
       branchPatch: { head_sha: sha, ...(isCorrection(finding) ? { failure_context: null } : {}) },
       note: `${note} (${sha.slice(0, 12)})`,
       lessons: given.take(finding)
     });
     given.forget(finding);
+    store.deleteScanState(proofKey(finding));
     log(`fixer: ${finding.id} is waiting for the quality gate`);
   };
 
-  const recordFailure = async (id, { message: reason, output }) => {
+  const recordFailure = async (id, error) => {
+    const { message: reason, output } = error;
     const finding = store.get(id);
     // Stored first: a repeat after a crash finds it by its key, but a lesson lost in between would stay lost.
     await lessons.record(finding, { key: `${id}:${finding.attempt}:failed`, event: "fix failed", text: fixFailedLesson(reason) });
     const used = given.take(finding);
-    if (isCorrection(finding)) {
+    const cleared = { branch: null, base_sha: null, head_sha: null };
+    if (error instanceof NotReproduced) {
+      // Nothing is pushed. A person decides whether the problem is real.
+      const proof = { status: "not_reproduced", reason };
+      store.transition(finding, "needs_human", { patch: { ...cleared, proof }, note: NOT_REPRODUCED, output, lessons: used });
+    } else if (isCorrection(finding)) {
       // Its fix is still in the pull request. The Gatekeeper counts the failed gate again, up to RETRY_LIMIT.
       store.transition(finding, "pending_gate", { note: `couldn't correct the failed gate: ${reason}`, output, lessons: used });
     } else {
       // Nothing of it is on the branch, so a later attempt may use another one.
-      store.transition(finding, "failed", { patch: { branch: null, base_sha: null, head_sha: null }, note: reason, output, lessons: used });
+      store.transition(finding, "failed", { patch: cleared, note: reason, output, lessons: used });
     }
     given.forget(finding);
+    store.deleteScanState(proofKey(finding));
     log(`fixer: ${id} failed: ${reason}`);
   };
 
@@ -230,7 +278,8 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
             const place = ready.branch === null ? { branch: branches.get(sourcePr), pr_number: null } : {};
             // The checkpoint: stored before any git or Tirion work starts.
             const claimed = store.transition(ready, "in_progress", {
-              patch: { risk, attempt: ready.attempt + 1, base_sha: null, head_sha: null, ...place },
+              // A new fix needs a new proof. A correction keeps the one of the fix it corrects.
+              patch: { risk, attempt: ready.attempt + 1, base_sha: null, head_sha: null, ...place, ...(ready.pr_number === null ? { proof: null } : {}) },
               note: claimNote(risk)
             });
             started += 1;

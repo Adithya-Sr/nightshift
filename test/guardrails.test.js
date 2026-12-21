@@ -23,7 +23,7 @@ function setUp(t) {
     const pull = { number: 1, state: "open", merged: false, mergeable_state: mergeable, head: { sha: HEAD } };
     day += 1;
     const ctx = {
-      config: { ...loadConfig({ NIGHTSHIFT_HOME: dir, SONAR_TOKEN: "t", SONAR_PROJECT_KEY: "p", GUARDRAILS: guardrails }), pollMs: 1 },
+      config: { ...loadConfig({ NIGHTSHIFT_HOME: dir, SONAR_TOKEN: "t", SONAR_PROJECT_KEY: "p", GUARDRAILS: guardrails, PROOF_TESTS: "FALSE" }), pollMs: 1 },
       store,
       runStore,
       sonar: {

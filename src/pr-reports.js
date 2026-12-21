@@ -6,6 +6,7 @@ import { replaceFile } from "./log.js";
 import { statusText } from "./main-report.js";
 import { count, renderReport } from "./markdown.js";
 import { addCode, hotspotProblem, issueProblem, reviewProblem } from "./problems.js";
+import { withProof } from "./proof.js";
 import { REVIEW_SCHEMA, buildReviewPrompt } from "./prompts.js";
 import { isSameCommit } from "./sonar.js";
 
@@ -62,6 +63,7 @@ export async function reportPullRequests({ config, store, sonar, github, git, ti
         detail: {
           issue: issue.key,
           rule: issue.rule,
+          issueType: issue.type,
           severity: issue.severity,
           impacts: issue.impacts ?? [],
           message: issue.message,
@@ -200,7 +202,9 @@ function writePullRequestReport({ config, store }, number) {
   const { isFork, problems, ...report } = store.source(number).report;
   const withStatus = problems.map((problem) => {
     const finding = problem.id && store.get(problem.id);
-    return finding ? { ...problem, status: statusText(finding, store.transitions(finding.id).at(-1).note ?? "no reason recorded") } : problem;
+    if (!finding) return problem;
+    const status = statusText(finding, store.transitions(finding.id).at(-1).note ?? "no reason recorded");
+    return { ...withProof(problem, finding, store.getPoll(finding)?.last_result), status };
   });
   const fixes = fixesFor(store, number)
     .filter(({ pr_number: pr }) => pr !== null)

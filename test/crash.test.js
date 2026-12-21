@@ -13,7 +13,13 @@ import { FindingsStore } from "../src/store.js";
 import { GIT_ENV, createRepo, git, tempDir } from "./helpers.js";
 
 const CHILD = fileURLToPath(new URL("./crash-child.js", import.meta.url));
-const REPORT = `require("node:fs").writeFileSync(process.argv[2], '<testsuite name="s"><testcase name="ok"/></testsuite>');`;
+// With proof.txt, it also reports the proof test, which passes only once app.js is fixed.
+const REPORT = `
+  const fs = require("node:fs");
+  const fixed = fs.readFileSync("app.js", "utf8").startsWith("fixed");
+  const proof = fs.existsSync("proof.txt") ? '<testcase name="nightshift: reproduces">' + (fixed ? "" : "<failure/>") + "</testcase>" : "";
+  fs.writeFileSync(process.argv[2], '<testsuite name="s"><testcase name="ok"/>' + proof + "</testsuite>");
+`;
 
 /** Sonar and GitHub over HTTP, backed by a real bare repository. The first commit fails its gate, later ones pass. */
 async function startServices(t, origin) {
@@ -34,7 +40,7 @@ async function startServices(t, origin) {
   };
   const routes = [
     ["GET", /^\/sonar\/api\/issues\/search$/, (_, query) => {
-      const issues = query.has("pullRequest") ? [] : [{ key: "I1", rule: "r", severity: "MAJOR", message: "m", component: "c" }];
+      const issues = query.has("pullRequest") ? [] : [{ key: "I1", rule: "r", severity: "MAJOR", message: "m", component: "p:app.js" }];
       return { issues, paging: { total: issues.length } };
     }],
     ["GET", /^\/sonar\/api\/hotspots\/search$/, () => ({ hotspots: [], paging: { total: 0 } })],
@@ -121,6 +127,7 @@ async function crashAndResume(t, killAfter) {
   const history = store.transitions(findings[0].id);
   store.close();
   assert.equal(findings.length, 1, where);
+  assert.deepEqual(findings[0].proof, { status: "proven", text: "reproduced on main: failed as expected; on the fix: passed" }, where);
   assert.deepEqual(
     history.map(({ to_status: status, attempt }) => `${status} ${attempt}`),
     ["new 0", "in_progress 1", "pending_gate 1", "retry 1", "in_progress 2", "pending_gate 2", "done 2"],
@@ -129,7 +136,8 @@ async function crashAndResume(t, killAfter) {
   assert.deepEqual(counts, { created: 1, merged: 1 }, where);
   // Tirion repeats only when the kill came after it ran and before the branch moved to its work.
   const tirionRuns = readFileSync(join(dir, ".nightshift", "tirion-runs"), "utf8").length;
-  assert.equal(tirionRuns, ["tirion", "verify"].includes(killedAfter) ? 3 : 2, where);
+  const beforeBranchMoved = ["tirion", "verify"].includes(killedAfter) || Boolean(killedAfter?.endsWith("@verify"));
+  assert.equal(tirionRuns, beforeBranchMoved ? 3 : 2, where);
   const log = readFileSync(join(dir, "runs", "history", `${findings[0].id}.log`), "utf8").trim().split("\n");
   assert.equal(log.length, history.length, where);
   assert.deepEqual(readdirSync(join(dir, ".nightshift", "worktrees")), [], where);
@@ -197,7 +205,7 @@ test("killed after any side effect, the crew resumes without losing or repeating
   await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, worker));
   if (failures.length > 0) throw failures[0];
   t.diagnostic(`${kills} kills, after: ${[...covered].join(", ")}`);
-  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "addFixBranch", "transitionAll", "savePullRequest", "update", "tirion", "verify", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest", "lessons.record"]) {
+  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "addFixBranch", "transitionAll", "savePullRequest", "update", "tirion", "verify", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest", "lessons.record", "addWorktree@verify", "removeWorktree@verify"]) {
     assert.ok(covered.has(name), `never killed after ${name}`);
   }
 });

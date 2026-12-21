@@ -42,6 +42,8 @@ export function loadConfig(env = process.env) {
   if (!Number.isFinite(nightHours) || nightHours < 0 || nightHours > 23) throw new Error("NIGHT_HOURS must be a number from 0 to 23");
   const guardrails = text("GUARDRAILS", "TRUE").toUpperCase();
   if (!["TRUE", "FALSE"].includes(guardrails)) throw new Error("GUARDRAILS must be TRUE or FALSE");
+  const proofTests = text("PROOF_TESTS", "TRUE").toUpperCase();
+  if (!["TRUE", "FALSE"].includes(proofTests)) throw new Error("PROOF_TESTS must be TRUE or FALSE");
   const riskSeverity = text("RISK_SEVERITY", "CRITICAL").toUpperCase();
   if (!SEVERITIES.includes(riskSeverity)) throw new Error(`RISK_SEVERITY must be one of ${SEVERITIES.join(", ")}`);
   const reviewRuns = Number(text("CODE_REVIEW_RUNS", "10"));
@@ -60,6 +62,7 @@ export function loadConfig(env = process.env) {
     nightMs: nightHours * 3_600_000,
     scanIntervalMs: positive("SCAN_INTERVAL_MINUTES", 60) * 60_000,
     guardrails: guardrails === "TRUE",
+    proofTests: proofTests === "TRUE",
     reviewRuns,
     retryLimit,
     pollMs: positive("GATE_POLL_SECONDS", 30) * 1000,

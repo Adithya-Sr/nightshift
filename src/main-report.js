@@ -4,6 +4,7 @@ import { originOf } from "./fix-prs.js";
 import { replaceFile } from "./log.js";
 import { prose, renderMainReport } from "./markdown.js";
 import { pathOf } from "./problems.js";
+import { withProof } from "./proof.js";
 import { highestSeverity } from "./risk.js";
 
 const CHECKS = [
@@ -48,7 +49,8 @@ export function collectProblems(store) {
   const closed = [];
   for (const finding of store.listWithDocs()) {
     const note = store.transitions(finding.id).at(-1).note ?? "no reason recorded";
-    const problem = { ...(finding.doc ?? describe(finding)), id: finding.id, finding, note, origin: originOf(store, finding) };
+    const shown = withProof(finding.doc ?? describe(finding), finding, store.getPoll(finding)?.last_result);
+    const problem = { ...shown, id: finding.id, finding, note, origin: originOf(store, finding) };
     const { status, present, pr_number: pr } = finding;
     const stillFound = present === 1 && finding.checked_at > finding.updated_at;
     if (status === "dropped") closed.push({ ...problem, status: statusText(finding, note) });

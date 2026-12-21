@@ -39,6 +39,7 @@ function setUp(t) {
     SONAR_PROJECT_KEY: "p",
     CODE_REVIEW_RUNS: "0",
     GUARDRAILS: "FALSE",
+    PROOF_TESTS: "FALSE",
     TEST_COMMAND: "node report.cjs {report}"
   });
   const config = { ...loaded, pollMs: 5, waitMs: 200, tests: { ...loaded.tests, runs: 1 } };

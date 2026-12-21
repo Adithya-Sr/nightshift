@@ -8,7 +8,7 @@ import { reasonFromOldNote } from "./failure.js";
 const ALLOWED = {
   new: ["in_progress", "needs_human", "dropped"],
   retry: ["in_progress", "needs_human", "dropped"],
-  in_progress: ["pending_gate", "failed"],
+  in_progress: ["pending_gate", "failed", "needs_human"], // needs_human: no test could reproduce the problem
   pending_gate: ["done", "retry", "needs_human", "awaiting_approval", "dropped"],
   awaiting_approval: ["done", "needs_human", "retry"],
   failed: ["retry", "dropped"],
@@ -17,7 +17,8 @@ const ALLOWED = {
   dropped: ["new"] // Only for bugs in a pull request: it was closed, or they are gone from it.
 };
 
-const PATCHABLE = ["risk", "attempt", "branch", "base_sha", "head_sha", "pr_number"];
+const PATCHABLE = ["risk", "attempt", "branch", "base_sha", "head_sha", "pr_number", "proof"];
+const JSON_COLUMNS = new Set(["proof"]);
 const BRANCH_PATCHABLE = ["head_sha", "failed_gates", "failure_context"];
 
 const FINDINGS_COLUMNS = `(
@@ -38,6 +39,7 @@ const FINDINGS_COLUMNS = `(
   base_sha TEXT,
   head_sha TEXT,
   pr_number INTEGER,
+  proof TEXT, -- JSON, see proof.js; NULL when the fix needs none or hasn't been checked
   updated_at TEXT NOT NULL
 )`;
 
@@ -164,7 +166,7 @@ export class FindingsStore {
       const columns = this.#db.prepare("SELECT name FROM pragma_table_info('findings')").all().map(({ name }) => name);
       const { sql } = this.#db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'findings'").get();
       const isCurrent = ["'code_bug'", "'awaiting_approval'"].every((value) => sql.includes(value));
-      if (columns.includes("risk") && columns.includes("source_pr") && isCurrent) return;
+      if (["risk", "source_pr", "proof"].every((name) => columns.includes(name)) && isCurrent) return;
       const names = columns.join(", ");
       this.#db.exec(`
         CREATE TABLE findings_upgraded ${FINDINGS_COLUMNS};
@@ -337,7 +339,7 @@ export class FindingsStore {
   }
 
   #row(row) {
-    return row === undefined ? undefined : { ...row, detail: JSON.parse(row.detail) };
+    return row === undefined ? undefined : { ...row, detail: JSON.parse(row.detail), proof: row.proof ? JSON.parse(row.proof) : null };
   }
 
   get(id) {
@@ -453,7 +455,8 @@ export class FindingsStore {
     const keys = Object.keys(patch);
     const unknown = keys.find((key) => !allowed.includes(key));
     if (unknown !== undefined) throw new Error(`${unknown} can't be patched`);
-    return { sets: keys.map((key) => `${key} = ?`), values: keys.map((key) => patch[key]) };
+    const value = (key) => (JSON_COLUMNS.has(key) && patch[key] !== null ? JSON.stringify(patch[key]) : patch[key]);
+    return { sets: keys.map((key) => `${key} = ?`), values: keys.map(value) };
   }
 
   /** Records what the Gatekeeper is polling. The first poll of an attempt keeps its started_at. */
