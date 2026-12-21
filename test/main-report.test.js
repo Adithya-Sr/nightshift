@@ -84,7 +84,7 @@ test("one report covers Sonar's issues and hotspots and Tirion's bugs in the who
   assert.deepEqual(state.lists[0].files, ["cart.js", "login.js", "report.cjs"]);
   assert.deepEqual(state.lists[0].reportedByOtherTools.map(({ message }) => message).sort(), ["Is this hash safe?", "SQL injection"]);
   const text = report();
-  assert.deepEqual([...text.matchAll(/^### (.*)$/gm)].map(([, heading]) => heading), ["1. SQL injection", "2. Is this hash safe?", "3. Total ignores quantity"]);
+  assert.deepEqual([...text.matchAll(/^### (\d.*)$/gm)].map(([, heading]) => heading), ["1. SQL injection", "2. Is this hash safe?", "3. Total ignores quantity"]);
   for (const part of ["# Bugs in main", "Queries should be safe", "Weak hashes break.", "Order two of one item.", ">     1 | sum += item.price;", "https://sonar/issues/I1", "has reviewed 3 of 3 source files"]) {
     assert.ok(text.includes(part), part);
   }

@@ -149,6 +149,12 @@ async function crashAndResume(t, killAfter) {
   assert.match(summary, /\*\*Status:\*\* Finished/, where);
   assert.match(summary, /new → in_progress → pending_gate → retry → in_progress → pending_gate → done/, where);
   assert.equal(readFileSync(join(nightDir, "findings", `${findings[0].id}.log`), "utf8").trim().split("\n").length, history.length, where);
+  // Its event log has every status change once and in order, and at most one restart.
+  const nightLog = readFileSync(join(nightDir, "night.log"), "utf8");
+  const changes = [...nightLog.matchAll(new RegExp(`Z ${findings[0].id} (?:\\w+ -> )?(\\w+) attempt=`, "g"))].map(([, status]) => status);
+  assert.deepEqual(changes, history.map(({ to_status: status }) => status), where);
+  assert.ok(nightLog.split("RESUMED").length <= 2, where);
+  assert.match(nightLog, /night \S+ ended after .*\n$/, where);
   // So does Omega's report. Its logs stay readable even if a kill cut off a write.
   const folder = reportFolder(runs[0].metadata.night);
   const report = readFileSync(join(dir, "omega-reports", folder, "report.md"), "utf8");

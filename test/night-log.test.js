@@ -104,7 +104,7 @@ test("other failures keep their own reason, and errors come first", async (t) =>
   const main = readFileSync(join(dir, "reports", "main.md"), "utf8");
   assert.match(main, /\*\*Status:\*\* The fix failed: no change made: The code is already safe\.\n/);
   const omega = readFileSync(join(dir, "omega-reports", "2026-03-01_12-00-00_UTC", "report.md"), "utf8");
-  assert.match(omega, /## Fixes that failed\n[\s\S]*\| Problem I1 \| `src\/app\.js:3` \| no change made: The code is already safe\. \|/);
+  assert.match(omega, /## Failed fixes\n[\s\S]*\| Problem I1 \| `src\/app\.js:3` \| no change made: The code is already safe\. \|/);
   for (const report of [text, main, omega]) assert.doesNotMatch(report, /RAW|Long story/);
 });
 

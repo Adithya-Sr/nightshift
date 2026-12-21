@@ -3,19 +3,16 @@ import { join, relative } from "node:path";
 import { checkedPlaces } from "./fix-prs.js";
 import { replaceFile, writeNightFindingLogs } from "./log.js";
 import { collectProblems, readChecks } from "./main-report.js";
+import { morningSections } from "./morning.js";
+import { NightEvents } from "./night-events.js";
 import { buildTasks, reached, renderNightSummary } from "./night-summary.js";
 import { OmegaReports, reportFolder } from "./omega-report.js";
 import { remainingErrors } from "./omega.js";
 
-/** The fixes that failed during a night, as { problem, reason }, with the last reason of each. */
-function failedFixes(transitions, { open, closed }) {
-  const reasons = new Map(transitions.filter(({ to_status: to }) => to === "failed").map(({ finding_id: id, note }) => [id, note ?? "no reason recorded"]));
-  return [...open, ...closed].filter(({ id }) => reasons.has(id)).map((problem) => ({ problem, reason: reasons.get(problem.id) }));
-}
-
 /**
  * Gives each night its own folder, runs/<night>/:
  *   summary.md     what happened and what is left for a person to do
+ *   night.log      one line per event, see night-events.js
  *   run.log        every line the crew printed during the night
  *   findings/      one log per finding that changed, with only this night's changes
  * Omega's own report and logs of the night go to omega-reports/, see omega-report.js.
@@ -26,11 +23,15 @@ export class NightLog {
   #store;
   #runStore;
   #print;
+  #now;
+  #events;
   #night;
   #omegaReports;
   #omegaReport; // The path of the last report, if it could be written.
 
-  constructor({ config, store, runStore, log }) {
+  constructor({ config, store, runStore, log, now = () => new Date(), every }) {
+    this.#now = now;
+    this.#events = new NightEvents({ store, runsDir: config.runsDir, print: log, now, every });
     this.#omegaReports = new OmegaReports({ reportsDir: config.omegaReportsDir, log });
     this.#config = config;
     this.#store = store;
@@ -58,31 +59,59 @@ export class NightLog {
     }
   };
 
-  /** Called before each agent of a night starts. */
-  async agentStarted(night) {
+  /** Prints an error, and keeps it in night.log too. */
+  logError = (message) => {
+    this.log(message);
+    this.#events.error(message);
+  };
+
+  timeTirion(label, work) {
+    return this.#events.timeTirion(label, work);
+  }
+
+  attemptRepeated(id) {
+    this.#events.attemptRepeated(id);
+  }
+
+  /** Called before each agent of a night starts. The start time is stored first, because a timed night ends by it. */
+  async agentStarted(run) {
+    const { night } = run.metadata;
     const key = `night:${night}`;
-    if (this.#store.getScanState(key) === undefined) {
-      this.#store.setScanState(key, { startedAt: new Date().toISOString(), afterSeq: this.#store.lastTransitionSeq() });
-    }
+    const isNew = this.#store.getScanState(key) === undefined;
+    if (isNew) this.#store.setScanState(key, { startedAt: this.#now().toISOString(), afterSeq: this.#store.lastTransitionSeq() });
     this.#store.setScanState("open_night", night);
     this.#night = night;
+    this.#events.open(night);
+    if (isNew) this.#events.started();
+    this.#events.agentStarted(run);
     await this.#omegaReports.open(night);
     await this.#write();
   }
 
-  /** Called at every start. Completes the summary of a night whose last agent finished just before the crew was killed. */
+  async #runs() {
+    return (await this.#runStore.list()).filter(({ metadata }) => metadata?.night === this.#night);
+  }
+
+  /**
+   * Called at every start, before any agent. If a night is open, the crew was killed in it: this records the
+   * interruption, and completes the summary if the night's last agent had already finished.
+   */
   async recover() {
     const night = this.#store.getScanState("open_night") ?? undefined;
     if (night === undefined) return;
     this.#night = night;
+    this.#events.open(night);
+    this.#events.resumed(await this.#runs());
     await this.#omegaReports.open(night);
     await this.agentFinished();
   }
 
   /** Called after each agent of a night, once its hand-off is queued. */
-  async agentFinished() {
+  async agentFinished(run) {
+    if (run?.status === "failed") this.#events.error(`the ${run.agent.name} failed: ${run.error}`);
     const finished = await this.#write();
     if (!finished) return;
+    this.#events.finished();
     this.log(`summary: see ${join(this.#dir(), "summary.md")}`);
     if (this.#omegaReport !== undefined) this.log(`omega: report at ${this.#omegaReport}`);
     this.#omegaReports.close();
@@ -90,10 +119,17 @@ export class NightLog {
     this.#night = undefined;
   }
 
+  /** The night's gaps, with how many of the findings each one cut off still wait to be picked up. */
+  #gaps() {
+    const isWaiting = (id, repeated) => !repeated.includes(id) && this.#store.get(id)?.status === "in_progress";
+    return this.#events.state.gaps.map((gap) => ({ ...gap, unsettled: (gap.inProgress ?? []).filter((id) => isWaiting(id, gap.repeated)).length }));
+  }
+
   /** Returns whether the night is over. */
   async #write() {
     const night = this.#night;
-    const runs = (await this.#runStore.list()).filter(({ metadata }) => metadata?.night === night);
+    const runs = await this.#runs();
+    const at = this.#now().toISOString();
     const running = runs.some(({ status }) => status === "queued" || status === "running");
     try {
       const { startedAt, afterSeq } = this.#store.getScanState(`night:${night}`);
@@ -102,20 +138,24 @@ export class NightLog {
       const errors = remainingErrors(runs);
       const places = checkedPlaces(this.#store, startedAt);
       const { baseBranch } = this.#config;
+      const awaiting = problems.open.filter(({ finding }) => finding.status === "awaiting_approval").length;
       // First, because it handles its own errors: one folder that can't be written doesn't cost the other.
       this.#omegaReport = await this.#omegaReports.write({
         night,
         runs,
         running,
+        at,
+        gaps: this.#gaps(),
         places,
         baseBranch,
-        failures: failedFixes(transitions, problems),
+        sections: morningSections({ store: this.#store, transitions, ...problems }),
         outcome: {
           found: reached(transitions, "new"),
           merged: reached(transitions, "done"),
           failed: reached(transitions, "failed"),
           sentToYou: reached(transitions, "needs_human"),
-          open: problems.open.length
+          awaiting,
+          open: problems.open.length - awaiting
         },
         tasks: buildTasks({ open: problems.open, errors, running }).map(([title]) => title),
         summaryPath: relative(join(this.#config.omegaReportsDir, reportFolder(night)), join(this.#dir(), "summary.md")).replaceAll("\\", "/")
@@ -127,7 +167,7 @@ export class NightLog {
         night,
         running,
         startedAt,
-        at: new Date().toISOString(),
+        at,
         agents: runs.map(({ agent, status }) => `${agent.id} ${status}`),
         transitions,
         ...problems,

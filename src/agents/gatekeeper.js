@@ -1,20 +1,29 @@
-import { setTimeout as sleep } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { checkedPlaces, describeFixPull, describeFixes } from "../fix-prs.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { pathOf } from "../problems.js";
 import { GATE_PASSED_NOTE, riskReasons } from "../risk.js";
+import { UNTIMED } from "../shift.js";
+
+// How long a timed night waits before it tries an interrupted fix again. Git or the network may be down for hours.
+const INTERRUPTED_RETRY_MS = 5 * 60_000;
+
+const isAwaiting = ({ status }) => status === "awaiting_approval";
 
 /**
  * Opens one pull request per fix branch and polls it until every gate settles, a finding needs the Fixer again, or
  * nothing has moved for GATE_WAIT_MINUTES. Branches still waiting then are picked up by the next night. The gate
  * judges a branch as a whole, so its findings are merged or sent to a person together.
+ *
+ * In a timed night it never ends the night early. It keeps polling until the next scan is due or there is something to
+ * fix, and hands over. Each poll's outcome is stored before it waits, so a crash while waiting repeats nothing.
  */
-export function createGatekeeper({ config, store, sonar, github, log }) {
-  const startedAt = Date.now();
+export function createGatekeeper({ config, store, sonar, github, log, logError = log, shift = UNTIMED, now = () => new Date(), sleep = delay }) {
+  const startedAt = now().getTime();
 
-  const needsHuman = (row, pending, reason, branchPatch) => {
-    store.transitionAll(pending, "needs_human", { note: reason, branchPatch });
+  const needsHuman = (row, held, reason, branchPatch) => {
+    store.transitionAll(held, "needs_human", { note: reason, branchPatch });
     log(`gatekeeper: ${row.branch} needs a human: ${reason}`);
   };
 
@@ -41,79 +50,119 @@ export function createGatekeeper({ config, store, sonar, github, log }) {
   };
 
   /** Sends one finding back to correct the branch: one in a file the gate complains about, else the latest. */
-  const pickForCorrection = (pending, detail) =>
-    pending.find((finding) => {
+  const pickForCorrection = (held, detail) =>
+    held.find((finding) => {
       const file = finding.detail.file ?? (finding.detail.component && pathOf(finding.detail.component));
       return file && detail.includes(file);
-    }) ?? pending.at(-1);
+    }) ?? held.at(-1);
 
-  /** Returns "unanalysed" if SonarQube Cloud has no analysis of the PR at all. */
-  const poll = async (found, members, pending) => {
+  const settleMerged = (row, held, pull) => {
+    const label = `PR #${pull.number}`;
+    if (config.guardrails && held.every(isAwaiting)) {
+      // Whoever reviewed it may have added commits of their own.
+      store.transitionAll(held, "done", { note: `${label} was approved and merged by a reviewer` });
+      return;
+    }
+    // Either we merged it and died before saving that, or a person merged it.
+    if (pull.head.sha !== row.head_sha) {
+      needsHuman(row, held, `${label} was merged at a commit the crew didn't push`);
+      return;
+    }
+    const ours = store.getPoll(held[0]).last_result === "PASS";
+    store.transitionAll(held, "done", { note: ours ? `${label} merged after the gate passed` : `${label} was merged outside the crew` });
+  };
+
+  /** The PR's head isn't the commit we pushed last. */
+  const settleOtherHead = (row, members, held, pull) => {
+    const label = `PR #${pull.number}`;
+    // GitHub can take a moment to show a push. Anything but an earlier tip of ours is someone else's commit.
+    if (members.some((finding) => [finding.base_sha, finding.head_sha].includes(pull.head.sha))) {
+      log(`gatekeeper: ${label} waiting for GitHub to show the new commit`);
+    } else if (held.every(isAwaiting)) {
+      log(`gatekeeper: ${label} has new commits by someone else, so it has to be merged on GitHub`);
+    } else {
+      needsHuman(row, held, `${label} has commits the crew didn't push`);
+    }
+  };
+
+  const settlePassed = async (row, members, held, pull) => {
+    const label = `PR #${pull.number}`;
+    if (pull.mergeable_state === "dirty") {
+      needsHuman(row, held, `the gate passed, but ${label} has merge conflicts`);
+      return;
+    }
+    const risky = members.filter(needsReview);
+    if (risky.length > 0) {
+      for (const { id, risk } of risky) if (risk !== "high") store.update(id, { risk: "high" });
+      const passed = held.filter((finding) => !isAwaiting(finding));
+      if (passed.length === 0) return;
+      store.transitionAll(passed, "awaiting_approval", { note: `${GATE_PASSED_NOTE}: ${label} waits for your approval` });
+      log(`gatekeeper: ${label} passed and waits for approval, npm run approve -- ${passed[0].id}`);
+      return;
+    }
+    await github.mergePullRequest(pull.number, row.head_sha);
+    store.transitionAll(held, "done", { note: `gate passed, ${label} merged` });
+    log(`gatekeeper: ${label} passed and was merged, with ${count(held.length, "fix", "fixes")}`);
+  };
+
+  const settleFailed = async (row, held, pull) => {
+    const detail = await sonar.gateFailureDetail(pull.number);
+    const failedGates = row.failed_gates + 1;
+    const branchPatch = { failed_gates: failedGates, failure_context: detail };
+    const note = `gate failed (${failedGates} of ${config.retryLimit}): ${detail}`;
+    if (failedGates >= config.retryLimit) {
+      needsHuman(row, held, note, branchPatch);
+      return;
+    }
+    store.transition(pickForCorrection(held, detail), "retry", { note, branchPatch });
+    log(`gatekeeper: PR #${pull.number} failed the gate, sent back to the Fixer`);
+  };
+
+  /**
+   * Checks one PR. `held` are its findings that wait for the gate or for approval. Returns "unanalysed" if SonarQube
+   * Cloud has no analysis of the PR at all.
+   */
+  const poll = async (found, members, held) => {
     const savePolls = (result) => {
-      for (const finding of pending) store.savePoll({ ...finding, head_sha: found.head_sha }, result ?? store.getPoll(finding)?.last_result ?? "WAITING");
+      for (const finding of held) store.savePoll({ ...finding, head_sha: found.head_sha }, result ?? store.getPoll(finding)?.last_result ?? "WAITING");
     };
     // Saved before any request, so a restart knows which branch and attempt it was polling.
     savePolls();
     const row = await ensurePullRequest(found, members);
     const pull = await github.getPullRequest(row.pr_number);
-    const label = `PR #${pull.number}`;
-
     if (pull.merged) {
-      // Either we merged it and died before saving that, or a person merged it.
-      if (pull.head.sha !== row.head_sha) return needsHuman(row, pending, `${label} was merged at a commit the crew didn't push`);
-      const ours = store.getPoll(pending[0]).last_result === "PASS";
-      store.transitionAll(pending, "done", { note: ours ? `${label} merged after the gate passed` : `${label} was merged outside the crew` });
-      return;
-    }
-    if (pull.state === "closed") return needsHuman(row, pending, `${label} was closed without being merged`);
-    if (pull.head.sha !== row.head_sha) {
-      // GitHub can take a moment to show a push. Anything but an earlier tip of ours is someone else's commit.
-      if (members.some((finding) => [finding.base_sha, finding.head_sha].includes(pull.head.sha))) {
-        return log(`gatekeeper: ${label} waiting for GitHub to show the new commit`);
-      }
-      return needsHuman(row, pending, `${label} has commits the crew didn't push`);
-    }
-
-    const gate = await sonar.pullRequestGate(pull.number, row.head_sha);
-    savePolls(gate.result);
-    if (gate.result === "PASS") {
-      if (pull.mergeable_state === "dirty") return needsHuman(row, pending, `the gate passed, but ${label} has merge conflicts`);
-      const risky = members.filter(needsReview);
-      if (risky.length > 0) {
-        for (const { id } of risky) store.update(id, { risk: "high" });
-        return needsHuman(row, pending, `${GATE_PASSED_NOTE}: review and merge ${label} yourself`);
-      }
-      await github.mergePullRequest(pull.number, row.head_sha);
-      store.transitionAll(pending, "done", { note: `gate passed, ${label} merged` });
-      log(`gatekeeper: ${label} passed and was merged, with ${count(pending.length, "fix", "fixes")}`);
-    } else if (gate.result === "FAIL") {
-      const detail = await sonar.gateFailureDetail(pull.number);
-      const failedGates = row.failed_gates + 1;
-      const branchPatch = { failed_gates: failedGates, failure_context: detail };
-      const note = `gate failed (${failedGates} of ${config.retryLimit}): ${detail}`;
-      if (failedGates >= config.retryLimit) return needsHuman(row, pending, note, branchPatch);
-      store.transition(pickForCorrection(pending, detail), "retry", { note, branchPatch });
-      log(`gatekeeper: ${label} failed the gate, sent back to the Fixer`);
+      settleMerged(row, held, pull);
+    } else if (pull.state === "closed") {
+      needsHuman(row, held, `PR #${pull.number} was closed without being merged`);
+    } else if (pull.head.sha === row.head_sha) {
+      const gate = await sonar.pullRequestGate(pull.number, row.head_sha);
+      savePolls(gate.result);
+      if (gate.result === "PASS") await settlePassed(row, members, held, pull);
+      else if (gate.result === "FAIL") await settleFailed(row, held, pull);
+      else log(`gatekeeper: PR #${pull.number} waiting, ${gate.reason}`);
+      return gate.analysed === false ? "unanalysed" : undefined;
     } else {
-      log(`gatekeeper: ${label} waiting, ${gate.reason}`);
-      if (gate.analysed === false) return "unanalysed";
+      settleOtherHead(row, members, held, pull);
     }
+    return undefined;
   };
 
-  const pollAll = async () => {
+  /** Polls every branch that waits for its gate, and with `approvals` also those that wait for a person. */
+  const pollAll = async (approvals) => {
     const errors = [];
     const unanalysed = [];
     for (const row of store.fixBranches()) {
       const members = store.members(row.branch);
-      const pending = members.filter(({ status }) => status === "pending_gate");
+      const held = members.filter(({ status }) => ["pending_gate", "awaiting_approval"].includes(status));
+      const isPending = !held.every(isAwaiting);
       // The Fixer isn't done with this branch while one of its findings is in its hands.
-      if (pending.length === 0 || members.some(({ status }) => ["in_progress", "retry"].includes(status))) continue;
+      if (!(isPending || (approvals && held.length > 0)) || members.some(({ status }) => ["in_progress", "retry"].includes(status))) continue;
       try {
-        if ((await poll(row, members, pending)) === "unanalysed") unanalysed.push(row.branch);
+        if ((await poll(row, members, held)) === "unanalysed" && isPending) unanalysed.push(row.branch);
       } catch (error) {
         // The findings stay pending_gate, and the next poll tries again.
         errors.push(`${row.branch}: ${error.message}`);
-        log(`gatekeeper: ${row.branch} poll failed: ${error.message}`);
+        logError(`gatekeeper: ${row.branch} poll failed: ${error.message}`);
       }
     }
     return { errors, unanalysed };
@@ -134,36 +183,66 @@ export function createGatekeeper({ config, store, sonar, github, log }) {
   const lastProgress = () =>
     Math.max(startedAt, Date.parse(store.getScanState("last_run")?.at ?? 0), Date.parse(store.lastTransitionAt() ?? 0));
 
+  /** Whether every fix on a branch has been polled for GATE_WAIT_MINUTES. */
+  const waitedLongEnough = (branch) =>
+    store
+      .members(branch)
+      .filter(({ status }) => status === "pending_gate")
+      .every((finding) => now().getTime() - Date.parse(store.getPoll(finding).started_at) >= config.waitMs);
+
   const toFixer = (errors, findings, reason) => ({ errors, handoff: { agent: "fixer", reason, payload: { findings } } });
   const summarise = (text) => [text, describeFixes(checkedPlaces(store, store.getScanState("last_run")?.at ?? ""))].filter(Boolean).join(" ");
+
+  /** What follows a poll when the night lasts until its work is done. Undefined means wait and poll again. */
+  const nextUntimed = (errors, unanalysed) => {
+    const toRetry = store.list("new", "retry").length;
+    // While a fix is interrupted the Fixer can't continue either, so wait a moment first.
+    if (toRetry > 0 && store.list("in_progress").length === 0) return toFixer(errors, toRetry, `${count(toRetry, "finding")} to fix again`);
+    const settled = () => ({ errors, summary: summarise("Every fix it was waiting for is settled.") });
+    if (store.list("in_progress", "pending_gate").length === 0) return settled();
+    if (now().getTime() - lastProgress() < config.waitMs) return undefined;
+    // Without a wait, as in `npm run gatekeeper`, one poll says nothing about whether an analysis will come.
+    if (config.waitMs > 0) giveUpOn(unanalysed);
+    const open = store.list("in_progress", "pending_gate").length;
+    if (open === 0) return settled();
+    log(`gatekeeper: stopping with ${open} finding(s) still open; the next night resumes them`);
+    return { errors, summary: summarise(`Stopped waiting with ${count(open, "finding")} still open. The next night resumes.`) };
+  };
+
+  /** The same for a night that lasts NIGHT_HOURS. `since` is when this run of the Gatekeeper began. */
+  const nextTimed = (errors, unanalysed, since) => {
+    giveUpOn(unanalysed.filter(waitedLongEnough));
+    if (shift.isOver()) {
+      const open = store.list("new", "retry", "in_progress", "pending_gate").length;
+      return { errors, summary: summarise(open === 0 ? "The night's time is up, and nothing is left open." : `The night's time is up with ${count(open, "finding")} still open. The next night resumes.`) };
+    }
+    if (shift.isScanDue()) return { errors, handoff: { agent: "scanner", reason: "the next scan is due", payload: {} } };
+    const interrupted = store.list("in_progress").length;
+    const toFix = store.list("new", "retry").length;
+    if (interrupted === 0) return toFix > 0 ? toFixer(errors, toFix, `${count(toFix, "finding")} to fix`) : undefined;
+    if (now().getTime() - since < INTERRUPTED_RETRY_MS) return undefined;
+    return toFixer(errors, interrupted, `${count(interrupted, "interrupted fix", "interrupted fixes")} to resume`);
+  };
 
   return crewAgent({
     id: "gatekeeper",
     name: "Gatekeeper",
-    instructions: "Open one pull request per branch of fixes and merge it when it passes the quality gate. Hand failed ones back to the Fixer, or leave them for a human.",
-    handoffs: ["fixer"],
+    instructions: "Open one pull request per branch of fixes and merge it when it passes the quality gate. Hand failed ones back to the Fixer, or leave them for a human. In a timed night, call the Scanner again when its next scan is due.",
+    handoffs: ["fixer", "scanner"],
     steps: [
       {
         id: "poll_pending_gates",
         description: "Check the quality gate of every branch of fixes, then merge, retry or escalate.",
         run: async () => {
-          for (;;) {
-            const { errors, unanalysed } = await pollAll();
-            const toRetry = store.list("new", "retry").length;
-            // While a fix is interrupted the Fixer can't continue either, so wait a moment first.
-            if (toRetry > 0 && store.list("in_progress").length === 0) return toFixer(errors, toRetry, `${count(toRetry, "finding")} to fix again`);
-            if (store.list("in_progress", "pending_gate").length === 0) return { errors, summary: summarise("Every fix it was waiting for is settled.") };
-            if (Date.now() - lastProgress() >= config.waitMs) {
-              // Without a wait, as in `npm run gatekeeper`, one poll says nothing about whether an analysis will come.
-              if (config.waitMs > 0) giveUpOn(unanalysed);
-              const open = store.list("in_progress", "pending_gate").length;
-              if (open === 0) return { errors, summary: summarise("Every fix it was waiting for is settled.") };
-              log(`gatekeeper: stopping with ${open} finding(s) still open; the next night resumes them`);
-              return { errors, summary: summarise(`Stopped waiting with ${count(open, "finding")} still open. The next night resumes.`) };
-            }
+          const since = now().getTime();
+          for (let polls = 0; ; polls += 1) {
+            // People take longer to approve than Sonar takes to analyse, so once per run is enough for those.
+            const { errors, unanalysed } = await pollAll(polls === 0);
+            const next = shift.timed ? nextTimed(errors, unanalysed, since) : nextUntimed(errors, unanalysed);
+            if (next !== undefined) return next;
             await sleep(config.pollMs);
             const interrupted = store.list("in_progress").length;
-            if (interrupted > 0) return toFixer(errors, interrupted, `${count(interrupted, "interrupted fix", "interrupted fixes")} to resume`);
+            if (interrupted > 0 && !shift.timed) return toFixer(errors, interrupted, `${count(interrupted, "interrupted fix", "interrupted fixes")} to resume`);
           }
         }
       }

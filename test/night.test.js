@@ -100,7 +100,7 @@ test("a high-risk finding requeued by a person is fixed, but never merged by the
   setTime("2026-03-01T13:00:00Z"); // Omega names a night by the second, so the two need different times.
   await night.runNow();
   const [finding] = ctx.store.list();
-  assert.deepEqual([finding.status, finding.risk, finding.pr_number, fixes, merges], ["needs_human", "high", 1, 1, 0]);
+  assert.deepEqual([finding.status, finding.risk, finding.pr_number, fixes, merges], ["awaiting_approval", "high", 1, 1, 0]);
 });
 
 test("Omega queues each night once, when it falls due", async (t) => {

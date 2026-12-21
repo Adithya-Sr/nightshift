@@ -7,6 +7,7 @@ import { crewAgent } from "../omega.js";
 import { diffScan, scanPorts } from "../portscan.js";
 import { reportPullRequests } from "../pr-reports.js";
 import { addCode, hotspotProblem, issueProblem } from "../problems.js";
+import { UNTIMED } from "../shift.js";
 
 /**
  * Finds problems and stores each as a `new` finding. It never changes code or branches: tests run in
@@ -16,7 +17,7 @@ import { addCode, hotspotProblem, issueProblem } from "../problems.js";
  * step needs from the earlier ones is therefore staged in the store, not kept in memory.
  */
 export function createScanner(ctx) {
-  const { config, store, sonar, git, log } = ctx;
+  const { config, store, sonar, git, log, logError = log, shift = UNTIMED, now = () => new Date() } = ctx;
 
   /**
    * A step that checks one thing. `scan` returns a `note` for the report on how far it got, `complete: false`
@@ -37,7 +38,7 @@ export function createScanner(ctx) {
       };
       const fail = (message) => {
         store.stageScan({ error: `${id}: ${message}` });
-        log(`scanner: ${id} failed: ${message}`);
+        logError(`scanner: ${id} failed: ${message}`);
       };
       if (!setting.value) {
         log(`scanner: skipped ${id}, ${setting.missing}`);
@@ -177,7 +178,7 @@ export function createScanner(ctx) {
         "Check each pull request, write a Markdown report of its bugs, and store them as findings.",
         { missing: "GITHUB_TOKEN, GITHUB_REPOSITORY or TARGET_REPO_PATH isn't set", value: config.github.token && config.github.repository && config.repoPath },
         async () => {
-          const startedAt = new Date().toISOString();
+          const startedAt = now().toISOString();
           const { errors } = await reportPullRequests(ctx);
           return { note: describeChecked(checkedPlaces(store, startedAt)), errors };
         }
@@ -203,6 +204,10 @@ export function createScanner(ctx) {
           log(`scanner: finished, ${toFix} finding(s) to fix, ${toGate} waiting for the quality gate`);
           if (toFix > 0) return { errors, handoff: { agent: "fixer", reason: `${count(toFix, "finding")} to fix`, payload: { findings: toFix } } };
           if (toGate > 0) return { errors, handoff: { agent: "gatekeeper", reason: `${count(toGate, "finding")} waiting for the quality gate`, payload: { findings: toGate } } };
+          // Not open work, but someone may have merged the pull request on GitHub since.
+          const toApprove = store.list("awaiting_approval").length;
+          if (toApprove > 0) return { errors, handoff: { agent: "gatekeeper", reason: `${count(toApprove, "fix", "fixes")} waiting for approval`, payload: { findings: toApprove } } };
+          if (shift.timed) return { errors, handoff: { agent: "gatekeeper", reason: "nothing to fix until the next scan", payload: { findings: 0 } } };
           return { errors, summary: "Nothing to fix or to check." };
         }
       }

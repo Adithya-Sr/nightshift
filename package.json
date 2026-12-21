@@ -16,6 +16,8 @@
     "reports": "node src/cli.js reports",
     "status": "node src/cli.js status",
     "requeue": "node src/cli.js requeue",
+    "approve": "node src/cli.js approve",
+    "reject": "node src/cli.js reject",
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {

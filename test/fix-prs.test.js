@@ -56,7 +56,9 @@ function setUp(t) {
   const state = { original, opened: [], issues: [issue("I1"), issue("I2")], fixes: 0, reviews: 0, now: "2026-03-01T12:00:00Z" };
   const view = (pull) => ({ ...pull, head: { ref: pull.branch, sha: pull.merged ? pull.mergedSha : git(origin, "rev-parse", pull.branch), repo: { full_name: "o/r" } } });
   const byNumber = (number) => state.opened.find((pull) => pull.number === number);
-  const store = tempStore(t);
+  // Starts at state.now each night, then runs on, so that waiting for a gate comes to an end.
+  const now = () => new Date(Date.parse(state.now) + Date.now() - state.startedAt);
+  const store = tempStore(t, { clock: () => now().toISOString() });
   const ctx = {
     config,
     store,
@@ -100,7 +102,8 @@ function setUp(t) {
     log: () => {}
   };
   const night = async () => {
-    const { errors } = await createNight(ctx, { now: () => new Date(state.now) }).runNow();
+    state.startedAt = Date.now();
+    const { errors } = await createNight(ctx, { now }).runNow();
     assert.deepEqual(errors, []);
   };
   const latest = (folder, file) => readFileSync(join(dir, folder, readdirSync(join(dir, folder)).filter((name) => name !== "history").at(-1), file), "utf8");

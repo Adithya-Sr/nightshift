@@ -9,7 +9,8 @@ const ALLOWED = {
   new: ["in_progress", "needs_human", "dropped"],
   retry: ["in_progress", "needs_human", "dropped"],
   in_progress: ["pending_gate", "failed"],
-  pending_gate: ["done", "retry", "needs_human", "dropped"],
+  pending_gate: ["done", "retry", "needs_human", "awaiting_approval", "dropped"],
+  awaiting_approval: ["done", "needs_human", "retry"],
   failed: ["retry", "dropped"],
   needs_human: ["retry", "pending_gate", "dropped"],
   done: [],
@@ -27,7 +28,7 @@ const FINDINGS_COLUMNS = `(
   last_seen_at TEXT NOT NULL,
   detail TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN
-    ('new', 'in_progress', 'pending_gate', 'retry', 'failed', 'done', 'needs_human', 'dropped')),
+    ('new', 'in_progress', 'pending_gate', 'retry', 'failed', 'done', 'needs_human', 'awaiting_approval', 'dropped')),
   source_pr INTEGER, -- the pull request the bug is in; NULL when it's in the base branch
   risk TEXT CHECK (risk IN ('low', 'high')), -- NULL until triage
   attempt INTEGER NOT NULL DEFAULT 0,
@@ -123,13 +124,13 @@ export function contentHash(type, identity) {
 export class FindingsStore {
   #db;
   #clock;
-  #onTransition;
+  #listeners;
 
   constructor(path, { clock = () => new Date().toISOString(), onTransition = () => {} } = {}) {
     mkdirSync(dirname(path), { recursive: true });
     this.#db = new DatabaseSync(path);
     this.#clock = clock;
-    this.#onTransition = onTransition;
+    this.#listeners = [onTransition];
     // FULL makes each commit reach the disk before the call returns.
     this.#db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
     this.#db.exec(SCHEMA);
@@ -160,7 +161,8 @@ export class FindingsStore {
     this.#transaction(() => {
       const columns = this.#db.prepare("SELECT name FROM pragma_table_info('findings')").all().map(({ name }) => name);
       const { sql } = this.#db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'findings'").get();
-      if (columns.includes("risk") && columns.includes("source_pr") && sql.includes("'code_bug'")) return;
+      const isCurrent = ["'code_bug'", "'awaiting_approval'"].every((value) => sql.includes(value));
+      if (columns.includes("risk") && columns.includes("source_pr") && isCurrent) return;
       const names = columns.join(", ");
       this.#db.exec(`
         CREATE TABLE findings_upgraded ${FINDINGS_COLUMNS};
@@ -188,6 +190,15 @@ export class FindingsStore {
     this.#db.close();
   }
 
+  /** Calls `listener` with a finding's id after each of its status changes is stored. */
+  subscribe(listener) {
+    this.#listeners.push(listener);
+  }
+
+  #notify(id) {
+    for (const listener of this.#listeners) listener(id);
+  }
+
   #transaction(work) {
     this.#db.exec("BEGIN IMMEDIATE");
     try {
@@ -212,7 +223,7 @@ export class FindingsStore {
    */
   addFinding(finding) {
     const result = this.#transaction(() => this.#insertFinding(finding, this.#clock()));
-    if (result.created) this.#onTransition(result.id);
+    if (result.created) this.#notify(result.id);
     return result;
   }
 
@@ -319,7 +330,7 @@ export class FindingsStore {
       for (const { path, blob } of files) review.run(path, blob, now);
       return ids;
     });
-    for (const id of created) this.#onTransition(id);
+    for (const id of created) this.#notify(id);
     return created;
   }
 
@@ -371,7 +382,7 @@ export class FindingsStore {
         this.#db.prepare(`UPDATE fix_branches SET ${forBranch.sets.join(", ")} WHERE branch = ?`).run(...forBranch.values, findings[0].branch);
       }
     });
-    for (const { id } of findings) this.#onTransition(id);
+    for (const { id } of findings) this.#notify(id);
     return findings.map(({ id }) => this.get(id));
   }
 

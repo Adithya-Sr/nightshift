@@ -17,6 +17,7 @@ export const reached = (transitions, status) => new Set(transitions.filter(({ to
 
 /** What a person has to do, most useful first, as [title, ...markdown]. Problems with one cause are one task. */
 export function buildTasks({ open, errors, running }) {
+  const pullsOf = (problems) => [...Map.groupBy(problems, ({ finding }) => finding.pr_number)];
   const having = (...statuses) => byImportance(open.filter(({ finding }) => statuses.includes(finding.status)));
   const reason = ({ note }) => note.replace(/^triage: high risk, /, "");
   const tasks = [];
@@ -25,6 +26,14 @@ export function buildTasks({ open, errors, running }) {
   };
 
   add(errors, (n) => `Fix ${count(n, "error")} that stopped part of the work`, errors.map((error) => `- [ ] ${short(error)}`).join("\n"), "Then run `npm run night` again.");
+
+  const approvals = pullsOf(having("awaiting_approval"));
+  add(
+    approvals,
+    (n) => `Approve or reject ${count(n, "pull request")}`,
+    approvals.map(([number, fixed]) => `- [ ] PR #${number}, ${count(fixed.length, "fix", "fixes")} for ${line(fixed[0].origin ?? "the base branch")}: \`npm run approve -- ${fixed[0].id}\``).join("\n"),
+    "The quality gate passed, but at least one fix in each is high risk. Read the changes first. Merging on GitHub works too. To turn one down: `npm run reject -- <id> \"why\"`."
+  );
 
   const failed = having("failed");
   // Nights before the crew saved Tirion's explanation left only NO_CHANGES behind.
@@ -45,7 +54,7 @@ export function buildTasks({ open, errors, running }) {
   add(otherFailed, (n) => `Look at ${count(n, "failed fix", "failed fixes")}`, list(otherFailed, reason), "Fix them yourself, or retry after removing the cause:", requeueCommand(otherFailed));
 
   const human = having("needs_human");
-  const pulls = [...Map.groupBy(human.filter(({ finding }) => finding.pr_number !== null), ({ finding }) => finding.pr_number)];
+  const pulls = pullsOf(human.filter(({ finding }) => finding.pr_number !== null));
   add(
     pulls,
     (n) => `Review ${count(n, "pull request")} with fixes`,
@@ -89,6 +98,7 @@ export function renderNightSummary({ night, running, startedAt, at, agents, tran
   const failedAgent = !running && agents.at(-1)?.endsWith(" failed");
   const state = running ? "Not finished" : failedAgent ? "Stopped, because an agent failed" : "Finished";
   const tasks = buildTasks({ open, errors, running });
+  const isAwaiting = ({ finding }) => finding.status === "awaiting_approval";
 
   const parts = [
     `# Summary of ${night}`,
@@ -105,7 +115,8 @@ export function renderNightSummary({ night, running, startedAt, at, agents, tran
       `| Fixed and merged | ${reached(transitions, "done")} |`,
       `| Fix failed | ${reached(transitions, "failed")} |`,
       `| Sent to you | ${reached(transitions, "needs_human")} |`,
-      `| **Open now, from all nights** | **${open.length}** |`
+      `| Waiting for your approval now | ${open.filter(isAwaiting).length} |`,
+      `| **Open now, from all nights** | **${open.filter((problem) => !isAwaiting(problem)).length}** |`
     ].join("\n")
   );
   if (places.length > 0) parts.push("## Pull requests", placesTable(places, baseBranch));
@@ -115,6 +126,6 @@ export function renderNightSummary({ night, running, startedAt, at, agents, tran
 
   parts.push("## What happened", transitions.length === 0 ? "No finding changed." : changesTable(transitions, [...open, ...closed]));
   parts.push(...whatWasChecked(checks));
-  parts.push("## Logs", "- [run.log](run.log): everything the crew printed\n- [findings](findings): the changes to each finding this night");
+  parts.push("## Logs", "- [night.log](night.log): one line per event, with a heartbeat every 10 minutes\n- [run.log](run.log): everything the crew printed\n- [findings](findings): the changes to each finding this night");
   return `${parts.join("\n\n")}\n`;
 }
