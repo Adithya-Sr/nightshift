@@ -87,7 +87,7 @@ export class OmegaReports {
   }
 }
 
-const DETAILS = ["name", "ok", "durationMs", "reason", "error", "status", "turn"];
+const DETAILS = ["name", "ok", "durationMs", "reason", "error", "status", "turn", "findingId", "event", "scopes", "recalled", "lessons"];
 
 /** One line per trace event: when, which agent, what, and the few details that matter. */
 export function renderTimeline(events) {
@@ -123,6 +123,24 @@ function timeRows({ runs, gaps, active, missed, timeOf }) {
     ...[...Map.groupBy(runs, ({ agent }) => agent.id).values()].map((own) => [`${own[0].agent.name}, ${count(own.length, "run")}`, duration(sum(own.map(timeOf)))]),
     ...gaps.map((gap, index) => [`Interruption ${index + 1}`, interruptionText(gap)])
   ];
+}
+
+/** What Omega's memory gained tonight, and which fixes were given lessons from it. */
+function learnedSection({ recorded, used }) {
+  const parts = ["## What the crew learned"];
+  if (recorded.length === 0 && used.length === 0) return [...parts, "Nothing new tonight, and no fix was given a lesson from an earlier attempt."];
+  const about = ({ rule, type }) => (rule ? `Rule \`${line(rule)}\`` : `Type ${line(type)}`);
+  const byRule = [...Map.groupBy(recorded, about)].sort(([a], [b]) => (a < b ? -1 : 1));
+  const rows = byRule.flatMap(([label, lessons]) => lessons.map(({ text, event, findingId }) => [label, line(event ?? ""), line(text), `\`${findingId}\``]));
+  parts.push(
+    "### Lessons recorded tonight",
+    rows.length === 0 ? "None." : table(["About", "Learned from", "Lesson", "Finding"], rows),
+    "### Fixes that used an earlier lesson",
+    used.length === 0
+      ? "None."
+      : table(["Finding", "Attempt", "Lessons it was given"], used.map(({ findingId, attempt, lessons }) => [`\`${findingId}\``, attempt, lessons.map(({ text }) => line(text)).join("<br>")]))
+  );
+  return parts;
 }
 
 /** One line per interruption. */
@@ -175,10 +193,11 @@ function agentSection(run, index, timeOf) {
 /**
  * The report. Agents, steps, times, hand-offs and recoveries come from Omega's run records (`runs`, oldest first)
  * and trace (`events`). Omega doesn't know what became of each bug, so `outcome`, `places` (the pull
- * requests it checked and fixed), `sections` (see morning.js) and `tasks` come from the findings store. So do `gaps`,
+ * requests it checked and fixed), `sections` (see morning.js) and `tasks` come from the findings store, and `learned`
+ * from Omega's memory and the findings store. So do `gaps`,
  * when the crew wasn't at work: Omega only knows when it resumed a run, not when that run was cut off.
  */
-export function renderOmegaReport({ night, runs, events, running, at, gaps, outcome, places, baseBranch, sections, tasks, summaryPath }) {
+export function renderOmegaReport({ night, runs, events, running, at, gaps, outcome, places, baseBranch, sections, learned = { recorded: [], used: [] }, tasks, summaryPath }) {
   const [first] = runs;
   const last = runs.at(-1);
   const byHand = first.metadata.durableTaskScheduleCadence === "manual";
@@ -224,6 +243,7 @@ export function renderOmegaReport({ night, runs, events, running, at, gaps, outc
     ),
     table(["Time", "This night, in UTC"], timeRows({ runs, gaps, active, missed, timeOf })),
     ...sections,
+    ...learnedSection(learned),
     ...(places.length > 0 ? ["## Pull requests", placesTable(places, baseBranch)] : []),
     "## How the night unfolded",
     diagram(runs, !running && !failed, timeOf),

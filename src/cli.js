@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteDurableRunStore } from "@future-agi/omega-core";
 import { approveFix, rejectFix } from "./approval.js";
+import { Lessons } from "./lessons.js";
 import { createFixer } from "./agents/fixer.js";
 import { createGatekeeper } from "./agents/gatekeeper.js";
 import { createScanner } from "./agents/scanner.js";
@@ -46,6 +47,10 @@ function openStore(config) {
   return store;
 }
 
+/** Omega's memory of what earlier fixes taught, one store for all nights. */
+const openLessons = (config) =>
+  Lessons.open(join(config.dataDir, "memory", "lessons.sqlite"), { repository: config.github.repository || config.sonar.projectKey, log: consoleLog });
+
 /** Omega's record of every scheduled run and hand-off. */
 const openRunStore = (config) => SqliteDurableRunStore.open(join(config.dataDir, "omega-runs.sqlite"));
 
@@ -78,9 +83,14 @@ async function approve(config, store, [id]) {
   console.log(await approveFix({ store, github: new GitHubClient(config.github), sonar: new SonarClient(config.sonar) }, id));
 }
 
-function reject(store, [id, ...reason]) {
+async function reject(config, store, [id, ...reason]) {
   if (id === undefined) throw new Error("Usage: npm run reject -- <finding-id> [reason]");
-  console.log(rejectFix({ store }, id, reason.join(" ")));
+  const lessons = await openLessons(config);
+  try {
+    console.log(await rejectFix({ store, lessons }, id, reason.join(" ")));
+  } finally {
+    lessons.close();
+  }
 }
 
 /** Commands for a person, which work while the crew is running. Every change they make is one checked transition. */
@@ -92,7 +102,7 @@ const PERSON_COMMANDS = {
   },
   requeue,
   approve,
-  reject: (config, store, args) => reject(store, args)
+  reject
 };
 
 async function main([command, ...args]) {
@@ -129,6 +139,7 @@ async function main([command, ...args]) {
   }
 
   const runStore = await openRunStore(config);
+  const lessons = await openLessons(config);
   const updateReport = () => {
     try {
       writeMainReport({ config, store });
@@ -142,6 +153,7 @@ async function main([command, ...args]) {
     config,
     store,
     runStore,
+    lessons,
     updateReport,
     sonar: new SonarClient(config.sonar),
     github: new GitHubClient(config.github),
@@ -153,6 +165,7 @@ async function main([command, ...args]) {
   updateReport();
   await showStatus({ config, store, runStore });
   runStore.close();
+  lessons.close();
   store.close();
   release();
   if (errors.length > 0) {

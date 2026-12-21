@@ -4,6 +4,7 @@ import { knownFlakyTests, setUpWorktree } from "../flaky.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { buildPrompt } from "../prompts.js";
+import { NO_LESSONS, fixFailedLesson } from "../lessons.js";
 import { TRIAGE_NOTE, riskReasons } from "../risk.js";
 import { UNTIMED } from "../shift.js";
 import { verifyFix } from "../verify.js";
@@ -40,7 +41,16 @@ const isCorrection = (finding) => finding.pr_number !== null;
  * Turns `new` and `retry` findings into commits on pushed branches. All fixes for one pull request share a branch,
  * and so do all fixes for the base branch. In-flight work from an earlier run is settled first.
  */
-export function createFixer({ config, store, git, github, tirion, log, logError = log, shift = UNTIMED, onAttemptRepeated = () => {} }) {
+export function createFixer({ config, store, git, github, tirion, log, logError = log, shift = UNTIMED, onAttemptRepeated = () => {}, lessons = NO_LESSONS }) {
+  // The lessons an attempt was given are saved before Tirion runs, so that the status change that ends the attempt can
+  // name them even when a crash came in between.
+  const givenKey = ({ id, attempt }) => `lessons_given:${id}:${attempt}`;
+  const given = {
+    save: (finding, lessons) => store.setScanState(givenKey(finding), lessons),
+    take: (finding) => store.getScanState(givenKey(finding)),
+    forget: (finding) => store.deleteScanState(givenKey(finding))
+  };
+
   /**
    * The triage decision, made before a finding is claimed. Returns whether the Fixer may work on it;
    * a high-risk finding goes to a human instead. One that is already marked high risk was requeued by a
@@ -106,7 +116,10 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
         throw new FixFailed(SETUP_FAILED, error.message);
       });
       log(`fixer: ${finding.id} attempt ${finding.attempt}, running Tirion`);
-      const prompt = buildPrompt(finding, isCorrection(finding) ? failure : null, knownFlakyTests(store));
+      const recalled = await lessons.recall(finding);
+      given.save(finding, recalled);
+      if (recalled.length > 0) log(`fixer: ${finding.id} gets ${recalled.length} lesson(s) from earlier attempts`);
+      const prompt = buildPrompt(finding, isCorrection(finding) ? failure : null, knownFlakyTests(store), recalled);
       const outcome = await tirion(prompt, dir, `${finding.id} attempt ${finding.attempt}`).catch(asFixFailure);
       // The message names no vulnerability, because the branch may be public before the fix is merged.
       const message = `Fix ${finding.id}\n\nNightshift-Attempt: ${finding.attempt}`;
@@ -125,20 +138,26 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
       patch: { head_sha: sha },
       // A new fix can join a branch that still has a failed gate to correct. That correction needs the gate's report.
       branchPatch: { head_sha: sha, ...(isCorrection(finding) ? { failure_context: null } : {}) },
-      note: `${note} (${sha.slice(0, 12)})`
+      note: `${note} (${sha.slice(0, 12)})`,
+      lessons: given.take(finding)
     });
+    given.forget(finding);
     log(`fixer: ${finding.id} is waiting for the quality gate`);
   };
 
-  const recordFailure = (id, { message: reason, output }) => {
+  const recordFailure = async (id, { message: reason, output }) => {
     const finding = store.get(id);
+    // Stored first: a repeat after a crash finds it by its key, but a lesson lost in between would stay lost.
+    await lessons.record(finding, { key: `${id}:${finding.attempt}:failed`, event: "fix failed", text: fixFailedLesson(reason) });
+    const used = given.take(finding);
     if (isCorrection(finding)) {
       // Its fix is still in the pull request. The Gatekeeper counts the failed gate again, up to RETRY_LIMIT.
-      store.transition(finding, "pending_gate", { note: `couldn't correct the failed gate: ${reason}`, output });
+      store.transition(finding, "pending_gate", { note: `couldn't correct the failed gate: ${reason}`, output, lessons: used });
     } else {
       // Nothing of it is on the branch, so a later attempt may use another one.
-      store.transition(finding, "failed", { patch: { branch: null, base_sha: null, head_sha: null }, note: reason, output });
+      store.transition(finding, "failed", { patch: { branch: null, base_sha: null, head_sha: null }, note: reason, output, lessons: used });
     }
+    given.forget(finding);
     log(`fixer: ${id} failed: ${reason}`);
   };
 
@@ -149,7 +168,7 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
       return [];
     } catch (error) {
       if (error instanceof FixFailed) {
-        recordFailure(finding.id, error);
+        await recordFailure(finding.id, error);
         return [];
       }
       // Git or the network, not the fix. It stays in_progress, so the next pass picks it up where it stopped.

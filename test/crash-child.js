@@ -6,6 +6,7 @@ import { SqliteDurableRunStore } from "@future-agi/omega-core";
 import { loadConfig } from "../src/config.js";
 import { GitRepo } from "../src/git.js";
 import { GitHubClient } from "../src/github.js";
+import { Lessons } from "../src/lessons.js";
 import { rebuildLifecycleLogs, writeLifecycleLog } from "../src/log.js";
 import { writeMainReport } from "../src/main-report.js";
 import { createNight } from "../src/night.js";
@@ -67,9 +68,13 @@ repo.commitFix = (dir, branch, baseSha, message, verify) =>
     effect("verify");
   });
 
+const lessons = await Lessons.open(join(config.dataDir, "memory", "lessons.sqlite"), { repository: config.github.repository });
+killable(lessons, ["record"], "lessons.");
+
 const runStore = await SqliteDurableRunStore.open(join(config.dataDir, "omega-runs.sqlite"));
 const { errors } = await createNight({
   config,
+  lessons,
   runStore: killable(runStore, ["createIfAbsent", "claim", "checkpoint", "update", "recoverStale"], "omega."),
   store: killable(store, ["addFinding", "addFixBranch", "transitionAll", "savePullRequest", "update", "savePoll", "finishScan", "saveDocs", "saveCodeReview"]),
   git: killable(repo, ["startAttempt", "addWorktree", "commitFix", "push", "removeWorktree"]),

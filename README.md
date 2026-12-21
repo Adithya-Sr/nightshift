@@ -64,12 +64,36 @@ nightly schedule ─► durable run: scanner ─► durable run: fixer ◄─►
 | Agents | Three `agent()` specs. Each lists its tools and the agents it may hand over to. | `src/agents/` |
 | Hand-offs | An agent calls Omega's `omega_handoff` tool, which refuses any target the agent doesn't list. | `src/omega.js` |
 | Record | Every run and hand-off is stored in `.nightshift/omega-runs.sqlite`. | |
-| Trace | Omega's `FileTraceSink` logs every event of a night. The [night's Omega report](#omegas-report-of-every-night) is built from it and the run records. | `src/omega-report.js` |
+| Memory | Lessons from failed gates, failed fixes and closed or rejected PRs go into Omega's `SqliteMemoryStore`, in `.nightshift/memory/lessons.sqlite`. They are recalled with its hybrid `search` for the next prompt on the same kind of problem. See [what the crew learns](#what-the-crew-learns). | `src/lessons.js` |
+| Trace | Omega's `FileTraceSink` logs every event of a night, including each `memory.recalled` and `memory.written`. The [night's Omega report](#omegas-report-of-every-night) is built from it and the run records. | `src/omega-report.js` |
 
 Two parts are this project's own code:
 
 - **Starting the next agent.** An Omega 1.5.0 durable run records the hand-off its agent made, but doesn't act on it. `NightController` queues the next agent's run, once per hand-off. Omega can also route hand-offs by itself inside one process (`app.run`), but a crash there would lose the agent's place in the chain.
 - **The model.** Omega agents need one, so `stepPlanner` in `src/omega.js` stands in for it. It runs the agent's tools in order and makes no AI calls. Merging code shouldn't depend on what a language model decides to do next.
+
+## What the crew learns
+
+When a fix goes wrong, the crew stores a one-line lesson in Omega's memory, and gives it to Tirion the next time it fixes the same kind of problem:
+
+| When | The lesson |
+|---|---|
+| A fix fails the quality gate | The failed conditions, and how many new issues of which rules it brought |
+| A fix fails | Its [short reason](#why-a-fix-failed) |
+| A PR with fixes is closed without being merged | That it was closed |
+| A person runs `npm run reject` | The reason they gave |
+
+Each lesson has three scopes, kept as tags: `rule:<sonar rule key>`, `type:<finding type>` and `repo:<owner/name>`. Omega's own `workspace` scope holds the repository, so repositories never mix. A prompt gets up to 5 lessons for the finding's rule, or for its type when it has no rule, in a section "Lessons from earlier attempts on this kind of issue". A lesson of another rule is never given, even for the same type.
+
+The text is cleaned before it's stored and again before it goes into a prompt, so that it can't break out of its block. Omega's write gate refuses a lesson that looks like a secret.
+
+To see what was learned and used:
+
+- The night's Omega report has a section "What the crew learned": the lessons recorded that night by rule, and the fixes that were given an earlier lesson.
+- `runs/history/<finding-id>.log` names the lessons each Tirion run was given, as `used lessons: <id>, ...`.
+- `omega-logs/timeline.log` has a `memory.recalled` event for every recall and a `memory.written` event for every new lesson.
+
+The lessons survive restarts. Delete `.nightshift/memory/` to forget them. Omega's `FileMemoryStore` isn't used, because it locks its file with a symlink, which Windows refuses without Developer Mode.
 
 ## The agents
 
@@ -312,7 +336,7 @@ Omega's own tool journal is switched off. It refuses to repeat a step that a cra
 ## Good to know
 
 - The three agents don't call a model themselves. Only Tirion does.
-- `@future-agi/omega-memory` is installed but not imported. Findings need transactions, so they live in SQLite.
+- Findings need transactions, so they live in their own SQLite file. Omega's memory only holds lessons, and a lesson that can't be stored or recalled never stops a fix.
 - Omega's usage analytics are switched off in `src/omega.js`.
 - Tirion and the test commands don't receive `SONAR_TOKEN` or `GITHUB_TOKEN`.
 - With nobody to ask, Tirion refuses whatever its access level would ask about. Fixes need `TIRION_ACCESS=workspace` or higher, or they fail with "Tirion wasn't allowed to edit files".

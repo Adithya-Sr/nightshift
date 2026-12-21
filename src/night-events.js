@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SILENCE_MS, isSilence, silenceText } from "./gaps.js";
+import { transitionText } from "./log.js";
 import { count } from "./markdown.js";
 import { reached } from "./night-summary.js";
 import { duration } from "./time.js";
@@ -98,10 +99,7 @@ export class NightEvents {
     const { loggedSeq, afterSeq } = this.state;
     const transitions = this.#store.transitionsAfter(loggedSeq ?? afterSeq);
     if (transitions.length === 0) return;
-    for (const { finding_id: id, from_status: from, to_status: to, attempt, at, note } of transitions) {
-      const change = from === null ? to : `${from} -> ${to}`;
-      this.#append(at, `${id} ${change} attempt=${attempt}${note ? ` | ${oneLine(note)}` : ""}`);
-    }
+    for (const transition of transitions) this.#append(transition.at, transitionText(transition.finding_id, transition));
     this.#save({ loggedSeq: transitions.at(-1).seq });
   }
 

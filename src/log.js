@@ -7,14 +7,23 @@ export function consoleLog(message) {
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 
+/** One status change, with the lessons from Omega's memory that the Tirion run before it was given. */
+export function transitionText(id, { from_status: from, to_status: to, attempt, note, lessons }) {
+  const change = from === null ? to : `${from} -> ${to}`;
+  const used = lessons ? ` | used lessons: ${JSON.parse(lessons).map(({ id: lesson }) => lesson).join(", ")}` : "";
+  return `${id} ${change} attempt=${attempt}${note ? ` | ${oneLine(note)}` : ""}${used}`;
+}
+
+const transitionLine = (id, transition) => `${transition.at} ${transitionText(id, transition)}`;
+
 const indented = (text) => text.split(/\r?\n/).map((line) => `    ${line}`.trimEnd()).join("\n");
 
 function writeTransitions(dir, id, transitions, { withOutput = false } = {}) {
   mkdirSync(dir, { recursive: true });
-  const lines = transitions.map(({ at, from_status: from, to_status: to, attempt, note, output }) => {
-    const change = from === null ? to : `${from} -> ${to}`;
+  const lines = transitions.map((transition) => {
+    const { output } = transition;
     const raw = withOutput && output ? `${indented(output)}\n` : "";
-    return `${at} ${id} ${change} attempt=${attempt}${note ? ` | ${oneLine(note)}` : ""}\n${raw}`;
+    return `${transitionLine(id, transition)}\n${raw}`;
   });
   replaceFile(join(dir, `${id}.log`), lines.join(""));
 }
