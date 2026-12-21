@@ -1,6 +1,6 @@
 # nightshift
 
-Three agents that look after a repository overnight. The Scanner finds problems, the Fixer has Tirion fix them one at a time, and the Gatekeeper merges a fix only after its SonarQube Cloud quality gate passes. High-risk findings skip all that and go straight to a human. The Scanner also has Tirion review the code. The results are in [one report on the base branch](#the-main-report) and [one for every pull request](#pull-request-reports).
+Three agents that look after a repository overnight. The Scanner finds problems in the base branch and in open pull requests, the Fixer has Tirion fix them one at a time, and the Gatekeeper merges fixes only after a SonarQube Cloud quality gate passes. It opens [one pull request with fixes per pull request it checks](#pull-requests-with-fixes), not one per bug. High-risk findings skip all that and go straight to a human. The Scanner also has Tirion review the code. The results are in [one report on the base branch](#the-main-report) and [one for every pull request](#pull-request-reports).
 
 They're [Omega](https://github.com/future-agi/omega) agents. Omega's scheduler starts each night, and the agents pass work on as Omega hand-offs. You can kill the crew at any point and start it again: it resumes from the last saved step.
 
@@ -66,25 +66,45 @@ Two parts are this project's own code:
 - The test suite, run 5 times in a throwaway worktree of the base branch. Tests that both passed and failed are stored as `flaky_test`.
 - A TCP port scan of `SCAN_TARGET_HOST`, compared with the last baseline. Newly opened ports and changed services are stored as `attack_surface`. The first scan of a host only saves the baseline, and prints what was open.
 
-Then it writes the [pull request reports](#pull-request-reports). Its last step saves the new baseline and the last-run time. It hands over to the Fixer if there is anything to fix, or to the Gatekeeper if findings are only waiting for a gate.
+Then it checks every open pull request, writes the [reports](#pull-request-reports), and stores the bugs as findings that belong to that pull request. Its last step saves the new baseline and the last-run time. It hands over to the Fixer if there is anything to fix, or to the Gatekeeper if findings are only waiting for a gate.
 
 **Fixer** (`src/agents/fixer.js`) first settles anything left `in_progress`. Next it [triages](#triage) every `new` or `retry` finding. Then, for each one it may fix, it:
 
 1. saves `in_progress` and the attempt number
 2. runs `tirion --prompt` for that one finding in a fresh worktree
-3. commits the result to a branch named after the finding, and pushes it
+3. commits the result to the branch for that pull request, or for the base branch, and pushes it
 
 If Tirion fails or changes nothing, the finding becomes `failed`, with Tirion's explanation as the reason. A git or network error leaves it `in_progress`, and the next pass continues it. The Fixer then hands over to the Gatekeeper.
 
-**Gatekeeper** (`src/agents/gatekeeper.js`) opens a PR for each `pending_gate` finding and polls that PR's quality gate:
+**Gatekeeper** (`src/agents/gatekeeper.js`) opens a PR for each branch of fixes and polls that PR's quality gate. The gate judges the whole branch, so its findings are merged or sent to you together:
 
-- **Pass:** it merges the exact commit that passed, unless the finding is high risk. Then it leaves the PR for you and sets `needs_human`.
-- **Fail:** it saves the reason and sends the finding back for another attempt. After `RETRY_LIMIT` failed gates the finding becomes `needs_human`, and its branch and PR are left alone.
+- **Pass:** it merges the exact commit that passed, unless one of the findings is high risk. Then it leaves the PR for you and sets `needs_human`.
+- **Fail:** it saves the reason and sends one finding back to the Fixer to correct the branch. After `RETRY_LIMIT` failed gates all of them become `needs_human`, and the branch and PR are left alone.
 - A PR that was closed, has merge conflicts or has someone else's commits also goes to `needs_human`.
+- So does a PR into another PR's branch that SonarQube Cloud hasn't analysed when `GATE_WAIT_MINUTES` is over.
 
 It hands back to the Fixer when a finding needs another attempt. The night ends when nothing is open, or when nothing has moved for `GATE_WAIT_MINUTES`.
 
 The PR opens before the gate passes because SonarQube Cloud's Free plan analyses only the main branch and PRs into it. A gate result counts only if it's for the commit the Fixer pushed, so an old result can't pass a new attempt.
+
+## Pull requests with fixes
+
+| Bugs in | Pull request with the fixes | Merges into |
+|---|---|---|
+| An open pull request, such as #5 | One for all of them, named "Fix 3 problems in PR #5" | The branch of #5, so #5 stays the one to merge |
+| The base branch | One for all of them | The base branch |
+
+The description names the pull request it refers to and who made it. So do the reports on that pull request, `summary.md` and Omega's report. Each bug is fixed in its own commit.
+
+- **SonarQube Cloud's Free plan only analyses pull requests into the main branch.** It never judges fixes for another pull request, so the crew can't merge those. After `GATE_WAIT_MINUTES` they go to you.
+- Later fixes for the same place join a pull request that is still waiting for its gate. Otherwise they get a new one.
+- One bad fix holds up the others in its pull request until it's corrected.
+- A pull request from a fork is only reported, because the crew can't push to its branch.
+- When a pull request is closed or merged, its open findings are dropped. Bugs it brought into the base branch are found there by the next scan.
+- Pull requests that the crew opened itself aren't checked again.
+- Fixes that were pushed before branches were shared keep their own pull request.
+
+The code is in `src/fix-prs.js`.
 
 ## A folder for every night
 
@@ -133,11 +153,11 @@ A review can miss bugs or report ones that aren't real, so confirm Tirion's find
 
 ## Pull request reports
 
-Every night the Scanner writes `reports/pr-<number>.md` for each open pull request in `GITHUB_REPOSITORY`, whoever opened it, including those from forks. Pull requests that were closed or merged since the last time get one too, up to 7 days back. The first run covers open ones only. `npm run reports` does the same on demand.
+Every night the Scanner writes `reports/pr-<number>.md` for each open pull request in `GITHUB_REPOSITORY`, including those from forks, but not for the crew's own. Pull requests that were closed or merged since the last time get one too, up to 7 days back. The first run covers open ones only. `npm run reports` does the same on demand.
 
 Each report has a summary table, then a section for every problem with its place in the code, what's wrong, why it matters and how to fix it. The problems come from two places:
 
-- **SonarQube Cloud:** every open issue the pull request introduced, of every type, plus security hotspots. `SONAR_ISSUE_TYPES` doesn't apply here. How much Sonar explains depends on what its API returns for the rule.
+- **SonarQube Cloud:** every open issue the pull request introduced, of every type, plus security hotspots. All are listed, but only the types in `SONAR_ISSUE_TYPES` and the hotspots are fixed. How much Sonar explains depends on what its API returns for the rule.
 - **Tirion:** a review of the changes for logic bugs and security holes. These come from an AI, so confirm them before acting.
 
 Good to know:
@@ -146,8 +166,8 @@ Good to know:
 - If a check failed or hasn't finished, the report says it's incomplete at the top, and the next run tries again.
 - A report describes the latest commit. When the pull request changes, the report is replaced.
 - A review can only read and search files. It never runs the pull request's code and has no network access for its tools, whatever `TIRION_ACCESS` and `TIRION_ALLOW_NETWORK` say.
-- Reports stay on this computer and git ignores them, because they can describe vulnerabilities that aren't fixed yet. Nothing is posted to GitHub.
-- These problems aren't findings, so the Fixer doesn't touch other people's pull requests.
+- Reports stay on this computer and git ignores them, because they can describe vulnerabilities that aren't fixed yet. The reports aren't posted to GitHub.
+- The bugs are findings too, so the same [triage](#triage) applies. With `GUARDRAILS=TRUE`, those that Tirion found wait for you.
 
 The code is in `src/pr-reports.js` and `src/markdown.js`.
 
@@ -163,7 +183,7 @@ A passing gate says the new code is clean, not that the change is safe to merge 
 
 High-risk findings go straight to `needs_human`, without a Tirion run, branch or PR. The decision is saved in the finding's `risk` field, and the reason is in `npm run status` and `runs/`.
 
-You can fix the problem yourself, or run `npm run requeue -- <finding-id>` to have Tirion prepare a PR. The crew still won't merge that PR, even if its gate passes. The Gatekeeper checks the rule again before every merge.
+You can fix the problem yourself, or run `npm run requeue -- <finding-id>` to have Tirion prepare a PR. The crew still won't merge that PR, even if its gate passes. The Gatekeeper checks the rule again before every merge. Low-risk fixes in the same PR then wait for you as well.
 
 ### Turning the guardrails off
 
@@ -171,7 +191,7 @@ Set `GUARDRAILS=FALSE` in `.env` to let the crew work without you. It then fixes
 
 The Scanner also puts earlier findings back to work: those held only because they were high risk, and failed fixes with fewer than `RETRY_LIMIT` attempts. So the first night can need one Tirion run for every open finding.
 
-Some things don't change. Nothing is merged without a passing gate, and a finding still goes to a person after `RETRY_LIMIT` failed gates, or if its PR was closed, has merge conflicts or has someone else's commits. Conflicts are more likely with many fixes in one night, because they all start from the same commit. The finding's `risk` is still recorded.
+Some things don't change. Nothing is merged without a passing gate, and a finding still goes to a person after `RETRY_LIMIT` failed gates, or if its PR was closed, has merge conflicts or has someone else's commits. The finding's `risk` is still recorded.
 
 ### Limits of the rule
 
@@ -187,6 +207,7 @@ Scanner          Fixer                           Gatekeeper
                 └──────── retry ◄───────┘
 
   new or retry ── triage: high risk ──► needs_human     (only with GUARDRAILS=TRUE)
+  a bug in a pull request ── closed, or the bug is gone ──► dropped
 ```
 
 A finding's id comes from a hash of what identifies it, such as the Sonar issue key or the host, port and service. Seeing it again only updates `last_seen_at`. That includes findings that are already `done`, so a problem that comes back in exactly the same form isn't fixed twice.

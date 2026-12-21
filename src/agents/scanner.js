@@ -1,5 +1,6 @@
 import { reviewCodebase } from "../code-review.js";
 import { detectFlakyTests } from "../flaky.js";
+import { checkedPlaces, describeChecked } from "../fix-prs.js";
 import { releaseHeldFindings } from "../guardrails.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
@@ -70,7 +71,7 @@ export function createScanner(ctx) {
   return crewAgent({
     id: "scanner",
     name: "Scanner",
-    instructions: "Store open SonarQube issues and hotspots, bugs from a code review, flaky tests and network exposure changes as findings, write a bug report for each pull request, then hand the findings over.",
+    instructions: "Store open SonarQube issues and hotspots, bugs from a code review, flaky tests and network exposure changes as findings, do the same for the bugs in each pull request and report them, then hand the findings over.",
     handoffs: ["fixer", "gatekeeper"],
     steps: [
       {
@@ -173,12 +174,12 @@ export function createScanner(ctx) {
       ),
       source(
         "report_pull_requests",
-        "Write a Markdown report of the bugs in each pull request.",
+        "Check each pull request, write a Markdown report of its bugs, and store them as findings.",
         { missing: "GITHUB_TOKEN, GITHUB_REPOSITORY or TARGET_REPO_PATH isn't set", value: config.github.token && config.github.repository && config.repoPath },
         async () => {
-          // These bugs aren't findings: they aren't in the base branch, so there is nothing for the Fixer to fix there.
+          const startedAt = new Date().toISOString();
           const { errors } = await reportPullRequests(ctx);
-          return { note: "finished.", errors };
+          return { note: describeChecked(checkedPlaces(store, startedAt)), errors };
         }
       ),
       ...(config.guardrails

@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, relative } from "node:path";
+import { checkedPlaces } from "./fix-prs.js";
 import { replaceFile, writeNightFindingLogs } from "./log.js";
 import { collectProblems, readChecks } from "./main-report.js";
 import { buildTasks, reached, renderNightSummary } from "./night-summary.js";
@@ -93,11 +94,15 @@ export class NightLog {
       const transitions = this.#store.transitionsAfter(afterSeq);
       const problems = collectProblems(this.#store);
       const errors = remainingErrors(runs);
+      const places = checkedPlaces(this.#store, startedAt);
+      const { baseBranch } = this.#config;
       // First, because it handles its own errors: one folder that can't be written doesn't cost the other.
       this.#omegaReport = await this.#omegaReports.write({
         night,
         runs,
         running,
+        places,
+        baseBranch,
         outcome: {
           found: reached(transitions, "new"),
           merged: reached(transitions, "done"),
@@ -120,6 +125,8 @@ export class NightLog {
         transitions,
         ...problems,
         errors,
+        places,
+        baseBranch,
         checks: readChecks(this.#store)
       });
       replaceFile(join(this.#dir(), "summary.md"), summary);

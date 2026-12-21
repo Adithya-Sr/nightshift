@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { originOf } from "./fix-prs.js";
 import { replaceFile } from "./log.js";
 import { prose, renderMainReport } from "./markdown.js";
 import { pathOf } from "./problems.js";
@@ -20,13 +21,16 @@ const CHECKS = [
 export function writeMainReport({ config, store }) {
   if (store.getScanState("last_run") === undefined) return;
   mkdirSync(config.reportsDir, { recursive: true });
+  const { open, closed } = collectProblems(store);
+  const inBase = ({ finding }) => finding.source_pr === null; // Bugs in pull requests have their own reports.
   const report = renderMainReport({
     repository: config.github.repository || config.repoPath || config.sonar.projectKey,
     branch: config.baseBranch,
     scannedAt: store.getScanState("last_run").at,
     at: new Date().toISOString(),
     checks: readChecks(store),
-    ...collectProblems(store)
+    open: open.filter(inBase),
+    closed: closed.filter(inBase)
   });
   replaceFile(join(config.reportsDir, "main.md"), report);
 }
@@ -35,23 +39,28 @@ export function writeMainReport({ config, store }) {
 export const readChecks = (store) =>
   CHECKS.map(([id, name]) => ({ name, ...(store.getScanState(`check_${id}`) ?? { complete: false, note: "hasn't run yet." }) }));
 
-/** Every finding as a problem to show, with its `finding`, a `status` in words and the `note` of its last change. */
+/**
+ * Every finding as a problem to show, with its `finding`, a `status` in words, the `note` of its last change, and
+ * the `origin` of a bug that is in a pull request.
+ */
 export function collectProblems(store) {
   const open = [];
   const closed = [];
   for (const finding of store.listWithDocs()) {
     const note = store.transitions(finding.id).at(-1).note ?? "no reason recorded";
-    const problem = { ...(finding.doc ?? describe(finding)), id: finding.id, finding, note };
+    const problem = { ...(finding.doc ?? describe(finding)), id: finding.id, finding, note, origin: originOf(store, finding) };
     const { status, present, pr_number: pr } = finding;
     const stillFound = present === 1 && finding.checked_at > finding.updated_at;
-    if (status === "done" && !stillFound) closed.push({ ...problem, status: `Fixed, PR #${pr} merged` });
+    if (status === "dropped") closed.push({ ...problem, status: statusText(finding, note) });
+    else if (status === "done" && !stillFound) closed.push({ ...problem, status: `Fixed, PR #${pr} merged` });
     else if (present === 0 && !["in_progress", "pending_gate"].includes(status)) closed.push({ ...problem, status: "No longer found" });
+    else if (status === "done") open.push({ ...problem, status: `A fix was merged${pr === null ? "" : ` in PR #${pr}`}, but the latest scan still finds it` });
     else open.push({ ...problem, status: statusText(finding, note) });
   }
   return { open, closed };
 }
 
-function statusText({ status, pr_number: pr }, note) {
+export function statusText({ status, pr_number: pr }, note) {
   const inPr = pr === null ? "" : ` in PR #${pr}`;
   switch (status) {
     case "new":
@@ -66,8 +75,12 @@ function statusText({ status, pr_number: pr }, note) {
       return `The fix failed: ${note}`;
     case "needs_human":
       return `Needs you${inPr}: ${note}`;
+    case "dropped":
+      return `No longer needed: ${note}`;
+    case "done":
+      return `Fixed${inPr}, which was merged`;
     default:
-      return `A fix was merged${inPr}, but the latest scan still finds it`;
+      throw new Error(`There is no text for the status ${status}`);
   }
 }
 

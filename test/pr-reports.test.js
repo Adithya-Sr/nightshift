@@ -16,6 +16,7 @@ import { parseAnswer, reviewArgs } from "../src/tirion.js";
 import { createRepo, git, tempDir, tempStore } from "./helpers.js";
 
 const BUG = {
+  knownId: "",
   title: "Total ignores quantity",
   kind: "Bug",
   severity: "CRITICAL",
@@ -50,7 +51,7 @@ async function setUp(t) {
     updated_at: new Date().toISOString(),
     html_url: `https://github.com/o/r/pull/${number}`,
     user: { login: "dev" },
-    head: { ref: "cart", sha },
+    head: { ref: "cart", sha, repo: { full_name: "o/r" } },
     base: { ref: "main", sha: baseSha },
     ...more
   });
@@ -209,13 +210,51 @@ test("one PR that can't be fetched doesn't stop the next", async (t) => {
   assert.equal(hasReport(2), true);
 });
 
-test("the Scanner writes the reports, and their bugs don't become findings", async (t) => {
+test("the Scanner writes the reports and hands their bugs to the Fixer", async (t) => {
   const { ctx, hasReport, pull, pushPull, state } = await setUp(t);
   state.pulls = [pull(1, pushPull(1, CODE))];
   ctx.config = { ...ctx.config, tests: { ...ctx.config.tests, command: "node -e \"require('fs').writeFileSync(process.argv[1], '<testcase name=\\'ok\\'/>')\" {report}", runs: 1 } };
   const { errors, handoff } = await runAlone(createScanner(ctx));
-  assert.deepEqual([errors, handoff], [[], undefined]);
+  assert.deepEqual([errors, handoff.toAgentId], [[], "fixer"]);
   assert.equal(hasReport(1), true);
+  assert.deepEqual(ctx.store.list().map(({ type, source_pr: pr, status }) => [type, pr, status]), [["code_bug", 1, "new"]]);
+});
+
+test("only configured Sonar types become findings, and bugs that leave the PR are dropped", async (t) => {
+  const { ctx, pull, pushPull, state, reviews } = await setUp(t);
+  const first = pushPull(1, CODE);
+  state.pulls = [pull(1, first)];
+  state.analyses = [analysis(1, first)];
+  state.issues = [sonarIssue({ type: "CODE_SMELL" }), sonarIssue({ key: "I2", type: "VULNERABILITY" })];
+  await reportPullRequests(ctx);
+  const statuses = () => Object.fromEntries(ctx.store.list().map(({ type, status }) => [type, status]));
+  assert.deepEqual(statuses(), { cve: "new", code_bug: "new" });
+  const known = ctx.store.list().find(({ type }) => type === "code_bug").id;
+
+  const second = pushPull(1, `${CODE}sum += 1;\n`);
+  state.pulls = [pull(1, second)];
+  state.analyses = [analysis(1, second)];
+  state.issues = [];
+  const review = ctx.tirionReview;
+  ctx.tirionReview = async (...args) => {
+    await review(...args);
+    return { summary: "s", bugs: [{ ...BUG, knownId: known, title: "Reworded" }] };
+  };
+  await reportPullRequests(ctx);
+  assert.ok(reviews[1].prompt.includes(known));
+  assert.deepEqual(statuses(), { cve: "dropped", code_bug: "new" }, "a reworded bug is still the same one");
+
+  state.pulls = [];
+  await reportPullRequests(ctx);
+  assert.deepEqual(statuses(), { cve: "dropped", code_bug: "dropped" });
+});
+
+test("a PR from a fork is reported, but its bugs aren't fixed", async (t) => {
+  const { ctx, pull, pushPull, report, state } = await setUp(t);
+  const sha = pushPull(1, CODE);
+  state.pulls = [pull(1, sha, { head: { ref: "cart", sha, repo: { full_name: "stranger/r" } } })];
+  await reportPullRequests(ctx);
+  assert.match(report(1), /It comes from a fork[\s\S]*Total ignores quantity/);
   assert.equal(ctx.store.list().length, 0);
 });
 

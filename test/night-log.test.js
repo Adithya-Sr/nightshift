@@ -28,7 +28,7 @@ function setUp(t) {
       pageFor: () => "url",
       pullRequestGate: async () => ({ result: "PASS" })
     },
-    github: { findPullRequest: async () => pull, getPullRequest: async () => pull, mergePullRequest: async () => {} },
+    github: { findPullRequest: async () => pull, updatePullRequest: async () => {}, getPullRequest: async () => pull, mergePullRequest: async () => {} },
     git: {
       startAttempt: async () => "b".repeat(40),
       addWorktree: async () => "dir",

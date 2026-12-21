@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { createGatekeeper } from "../src/agents/gatekeeper.js";
 import { runAlone } from "../src/omega.js";
 import { SonarClient } from "../src/sonar.js";
-import { pendingFinding, tempStore } from "./helpers.js";
+import { requeueFindings } from "../src/requeue.js";
+import { pendingFinding, submitted, tempStore } from "./helpers.js";
 
 const HEAD = "a".repeat(40);
 const runGatekeeper = (ctx) => runAlone(createGatekeeper(ctx));
@@ -20,6 +21,7 @@ function gatekeeperContext(t, { gate = { result: "WAITING", reason: "r" }, pull 
       calls.push(`create ${branch}`);
       return state;
     },
+    updatePullRequest: async (number, { title }) => void calls.push(`update ${number} ${title}`),
     getPullRequest: async () => state,
     mergePullRequest: async (number, sha) => {
       calls.push(`merge ${number} ${sha}`);
@@ -63,13 +65,48 @@ test("FAIL goes back for a retry with its context, then to a human at the limit"
   const { ctx, store, id, calls } = gatekeeperContext(t, { gate: { result: "FAIL" } });
   await runGatekeeper(ctx);
   const retry = store.get(id);
-  assert.deepEqual([retry.status, retry.failed_gates, retry.failure_context], ["retry", 1, "new_coverage: 10"]);
-  const claimed = store.transition(retry, "in_progress", { patch: { attempt: 2 } });
-  store.transition(claimed, "pending_gate", { patch: { head_sha: HEAD } });
+  const { failed_gates: failed, failure_context: context } = store.fixBranch(id);
+  assert.deepEqual([retry.status, failed, context], ["retry", 1, "new_coverage: 10"]);
+  submitted(store, id, id, HEAD);
   await runGatekeeper(ctx);
   assert.equal(store.get(id).status, "needs_human");
-  assert.equal(store.get(id).failed_gates, 2);
+  assert.equal(store.fixBranch(id).failed_gates, 2);
   assert.deepEqual(calls, [`create ${id}`]);
+});
+
+test("fixes that share a branch share one PR and one gate", async (t) => {
+  const { ctx, store, id, calls } = gatekeeperContext(t, { gate: { result: "FAIL" } });
+  const other = store.addFinding({ type: "cve", identity: { issue: "B" }, detail: { message: "m", severity: "MAJOR", component: "p:b.js" } }).id;
+  submitted(store, other, id, HEAD);
+  ctx.sonar.gateFailureDetail = async () => "js:S1 at p:b.js:3: wrong";
+  const statuses = () => [store.get(id).status, store.get(other).status];
+  await runGatekeeper(ctx);
+  assert.deepEqual(statuses(), ["pending_gate", "retry"], "the one in the file the gate names corrects it");
+  await runGatekeeper(ctx);
+  assert.equal(store.fixBranch(id).failed_gates, 1, "not judged again while it's being corrected");
+
+  submitted(store, other, id, HEAD);
+  await runGatekeeper(ctx);
+  assert.deepEqual(statuses(), ["needs_human", "needs_human"]);
+  assert.deepEqual(calls, [`create ${id}`]);
+
+  assert.deepEqual(requeueFindings(store, [id]).sort(), [id, other].sort());
+  assert.deepEqual(statuses(), ["retry", "pending_gate"]);
+  submitted(store, id, id, HEAD);
+  ctx.sonar.pullRequestGate = async () => ({ result: "PASS" });
+  await runGatekeeper(ctx);
+  assert.deepEqual(statuses(), ["done", "done"]);
+  assert.equal(calls.filter((call) => call.startsWith("merge")).length, 1);
+});
+
+test("a fix that joins an open PR is added to its description", async (t) => {
+  const { ctx, store, id, calls } = gatekeeperContext(t);
+  await runGatekeeper(ctx);
+  const other = store.addFinding({ type: "cve", identity: { issue: "B" }, detail: { message: "m", severity: "MAJOR" } }).id;
+  submitted(store, other, id, HEAD);
+  await runGatekeeper(ctx);
+  assert.deepEqual(calls, [`create ${id}`, "update 7 Fix 2 problems in main"]);
+  assert.equal(store.get(other).pr_number, 7);
 });
 
 test("a merge that finished before a crash isn't repeated", async (t) => {

@@ -69,6 +69,13 @@ export const cve = { type: "cve", identity: { issue: "A1" }, detail: { message: 
 /** Puts a finding in pending_gate, as the Fixer would leave it. */
 export function pendingFinding(store, headSha = "a".repeat(40)) {
   const { id } = store.addFinding(cve);
-  const claimed = store.transition(store.get(id), "in_progress", { patch: { attempt: 1, branch: id, base_sha: "b".repeat(40) } });
-  return store.transition(claimed, "pending_gate", { patch: { head_sha: headSha } });
+  store.addFixBranch({ branch: id, sourcePr: null, base: null });
+  return submitted(store, id, id, headSha);
+}
+
+/** Moves a new or retried finding through one attempt on a branch, up to pending_gate. */
+export function submitted(store, id, branch, headSha) {
+  const finding = store.get(id);
+  const claimed = store.transition(finding, "in_progress", { patch: { attempt: finding.attempt + 1, branch, base_sha: "b".repeat(40) } });
+  return store.transition(claimed, "pending_gate", { patch: { head_sha: headSha }, branchPatch: { head_sha: headSha, failure_context: null } });
 }

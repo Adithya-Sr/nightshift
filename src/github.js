@@ -50,6 +50,10 @@ export class GitHubClient {
     return this.#request("pulls", { method: "POST", body: { head: branch, base, title, body } });
   }
 
+  updatePullRequest(number, { title, body }) {
+    return this.#request(`pulls/${number}`, { method: "PATCH", body: { title, body } });
+  }
+
   getPullRequest(number) {
     return this.#request(`pulls/${number}`);
   }

@@ -134,9 +134,10 @@ export function renderMainReport({ repository, branch, scannedAt, at, checks, op
 /**
  * One PR's report. `checks` are `{ name, complete, note }`: a check that didn't finish is called out, so that
  * a short list is never mistaken for a clean PR. `problems` are `{ kind, severity, title, file, line, source,
- * rule, url, code, sections }`, where `sections` are `[heading, markdown]` pairs.
+ * rule, url, code, sections }`, where `sections` are `[heading, markdown]` pairs. `fixes` is Markdown on what the
+ * crew did about them.
  */
-export function renderReport({ pull, repository, summary, checks, problems, at }) {
+export function renderReport({ pull, repository, summary, checks, problems, fixes, at }) {
   const sorted = byImportance(problems);
   const incomplete = checks.filter(({ complete }) => !complete);
   const state = pull.merged_at ? "merged" : pull.state;
@@ -153,6 +154,7 @@ export function renderReport({ pull, repository, summary, checks, problems, at }
     ].join("\n")
   ];
   if (incomplete.length > 0) parts.push(incompleteWarning(incomplete));
+  if (fixes) parts.push("## Pull request with the fixes", fixes);
   if (summary) parts.push("## What the pull request does", prose(summary));
 
   parts.push("## Summary");

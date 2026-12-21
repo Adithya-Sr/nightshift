@@ -29,7 +29,7 @@ function setUp(t, { gates = [] } = {}) {
       pullRequestGate: async () => ({ result: gates.shift() ?? "PASS" }),
       gateFailureDetail: async () => "new_coverage: 10"
     },
-    github: { findPullRequest: async () => pull, getPullRequest: async () => pull, mergePullRequest: async () => {} },
+    github: { findPullRequest: async () => pull, updatePullRequest: async () => {}, getPullRequest: async () => pull, mergePullRequest: async () => {} },
     git: {
       startAttempt: async () => "b".repeat(40),
       addWorktree: async () => "dir",
