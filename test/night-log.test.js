@@ -6,7 +6,8 @@ import { InMemoryDurableRunStore } from "@future-agi/omega-core";
 import { loadConfig } from "../src/config.js";
 import { rebuildLifecycleLogs } from "../src/log.js";
 import { createNight, describeNights } from "../src/night.js";
-import { noChangesReason, wasEditRefused } from "../src/tirion.js";
+import { writeMainReport } from "../src/main-report.js";
+import { wasEditRefused } from "../src/tirion.js";
 import { mortal, pendingFinding, tempDir, tempStore } from "./helpers.js";
 
 const HEAD = "a".repeat(40);
@@ -82,21 +83,29 @@ test("fixes that failed for one cause are one task, with the command that retrie
   assert.match(text, /### 1\. Let Tirion edit files, then retry 2 fixes\n\nTirion wasn't allowed[\s\S]*TIRION_ACCESS=workspace/);
   const command = /npm run requeue -- (.*)/.exec(text)[1].split(" ");
   assert.deepEqual(command.sort(), ids.sort());
-  assert.match(ctx.store.transitions(ids[0]).at(-1).note, /It said: My edit was denied\./);
+  const { note, output } = ctx.store.transitions(ids[0]).at(-1);
+  assert.deepEqual([note, output], ["Tirion wasn't allowed to edit files", "My edit was denied."]);
   assert.doesNotMatch(text, /### 2\./);
 });
 
 test("other failures keep their own reason, and errors come first", async (t) => {
-  const { ctx, state, night, read } = setUp(t);
+  const { dir, ctx, state, night, read } = setUp(t);
   state.issues = [issue("I1")];
-  state.outcome = { answer: "The code is already safe.", editsBlocked: false };
+  state.outcome = { answer: "The code is already safe.\n\nLong story.", editsBlocked: false, output: "tool: RAW" };
   ctx.sonar.openHotspots = async () => {
     throw new Error("403");
   };
   await night();
   const text = read("night-20260301T120000Z", "summary.md");
   assert.match(text, /### 1\. Fix 1 error that stopped part of the work\n\n- \[ \] pull_sonar_hotspots: 403/);
-  assert.match(text, /### 2\. Look at 1 failed fix\n[\s\S]*The code is already safe\./);
+  assert.match(text, /### 2\. Look at 1 failed fix\n[\s\S]*: no change made: The code is already safe\.\n/);
+
+  writeMainReport(ctx);
+  const main = readFileSync(join(dir, "reports", "main.md"), "utf8");
+  assert.match(main, /\*\*Status:\*\* The fix failed: no change made: The code is already safe\.\n/);
+  const omega = readFileSync(join(dir, "omega-reports", "2026-03-01_12-00-00_UTC", "report.md"), "utf8");
+  assert.match(omega, /## Fixes that failed\n[\s\S]*\| Problem I1 \| `src\/app\.js:3` \| no change made: The code is already safe\. \|/);
+  for (const report of [text, main, omega]) assert.doesNotMatch(report, /RAW|Long story/);
 });
 
 test("an interrupted night says so, then continues in the same folder", async (t) => {
@@ -159,5 +168,4 @@ test("a refused edit is recognised in Tirion's output", () => {
   const refused = "tool: read_slice, names.js\ntool: apply_patch, names.js, denied: This permission needs a person to choose.; capability=edit target=path:names.js\n";
   assert.equal(wasEditRefused(refused), true);
   assert.equal(wasEditRefused("tool: shell, npm i, denied: no network; capability=network target=x\n"), false);
-  assert.equal(noChangesReason(undefined), "Tirion finished without changing any files");
 });

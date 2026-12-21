@@ -1,17 +1,36 @@
+import { SETUP_FAILED, noChangesReason, shorten } from "../failure.js";
 import { isShared, newBranchName } from "../fix-prs.js";
-import { setUpWorktree } from "../flaky.js";
+import { knownFlakyTests, setUpWorktree } from "../flaky.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
 import { buildPrompt } from "../prompts.js";
 import { TRIAGE_NOTE, riskReasons } from "../risk.js";
-import { noChangesReason } from "../tirion.js";
+import { verifyFix } from "../verify.js";
 
-/** The fix itself didn't work, as opposed to git or the network being unavailable. */
-class FixFailed extends Error {}
+/**
+ * The fix itself didn't work, as opposed to git or the network being unavailable. The message is the short reason for
+ * the reports, and `output` is what was printed.
+ */
+class FixFailed extends Error {
+  constructor(reason, output) {
+    super(reason);
+    this.name = "FixFailed";
+    this.output = output;
+  }
+}
 
 const asFixFailure = (error) => {
-  throw new FixFailed(error.message);
+  throw error instanceof FixFailed ? error : new FixFailed(shorten(error.message), error.output ?? error.message);
 };
+
+/** Flaky tests first, because they make other fixes look broken. Then corrections of a failed gate, then the rest. */
+function inFixingOrder(findings) {
+  const rank = ({ type, branch }) => {
+    if (type === "flaky_test") return 0;
+    return branch === null ? 2 : 1;
+  };
+  return findings.toSorted((a, b) => rank(a) - rank(b));
+}
 
 /** Whether the finding's fix is already in a pull request, so that this attempt corrects what the gate reported. */
 const isCorrection = (finding) => finding.pr_number !== null;
@@ -56,6 +75,19 @@ export function createFixer({ config, store, git, github, tirion, log }) {
     return branch;
   };
 
+  /** Throws unless the tests show that a fix broke nothing. `outcome` is what Tirion returned. */
+  const checkTests = async (finding, dir, baseSha, outcome) => {
+    const flaky = knownFlakyTests(store);
+    const own = flaky.find(({ id }) => id === finding.id);
+    log(`fixer: ${finding.id} running the tests on the fix`);
+    const { status, reason, output } = await verifyFix({ git, tests: config.tests, dir, baseSha, flaky, own });
+    if (status === "failed") throw new FixFailed(reason, [outcome?.output, output].filter(Boolean).join("\n\n"));
+    if (status === "passed") return;
+    // Tirion couldn't get its own test run to pass either, so nothing speaks for this fix.
+    if (outcome?.gaveUp) throw new FixFailed(outcome.gaveUp, outcome.output);
+    log(`fixer: ${finding.id} can't be checked with tests, because ${reason}`);
+  };
+
   // Runs one attempt of a finding that is already stored as in_progress.
   const attempt = async (claimed) => {
     let dir;
@@ -67,13 +99,17 @@ export function createFixer({ config, store, git, github, tirion, log }) {
       // Saved before Tirion runs: after a crash, commits past this point are this attempt's.
       const finding = store.update(claimed.id, { base_sha: baseSha });
       dir = await git.addWorktree(finding.id, baseSha);
-      await setUpWorktree(git, dir, config.tests).catch(asFixFailure);
+      await setUpWorktree(git, dir, config.tests).catch((error) => {
+        throw new FixFailed(SETUP_FAILED, error.message);
+      });
       log(`fixer: ${finding.id} attempt ${finding.attempt}, running Tirion`);
-      const outcome = await tirion(buildPrompt(finding, isCorrection(finding) ? failure : null), dir).catch(asFixFailure);
+      const prompt = buildPrompt(finding, isCorrection(finding) ? failure : null, knownFlakyTests(store));
+      const outcome = await tirion(prompt, dir).catch(asFixFailure);
       // The message names no vulnerability, because the branch may be public before the fix is merged.
       const message = `Fix ${finding.id}\n\nNightshift-Attempt: ${finding.attempt}`;
-      const sha = await git.commitFix(dir, finding.branch, baseSha, message).catch(asFixFailure);
-      if (sha === undefined) throw new FixFailed(noChangesReason(outcome));
+      const verify = () => checkTests(finding, dir, baseSha, outcome);
+      const sha = await git.commitFix(dir, finding.branch, baseSha, message, verify).catch(asFixFailure);
+      if (sha === undefined) throw new FixFailed(noChangesReason(outcome), outcome?.output ?? outcome?.answer);
       await submitForGate(finding, sha, "fix committed and pushed");
     } finally {
       if (dir !== undefined) await git.removeWorktree(dir);
@@ -84,20 +120,21 @@ export function createFixer({ config, store, git, github, tirion, log }) {
     await git.push(finding.branch, sha);
     store.transition(finding, "pending_gate", {
       patch: { head_sha: sha },
-      branchPatch: { head_sha: sha, failure_context: null },
+      // A new fix can join a branch that still has a failed gate to correct. That correction needs the gate's report.
+      branchPatch: { head_sha: sha, ...(isCorrection(finding) ? { failure_context: null } : {}) },
       note: `${note} (${sha.slice(0, 12)})`
     });
     log(`fixer: ${finding.id} is waiting for the quality gate`);
   };
 
-  const recordFailure = (id, reason) => {
+  const recordFailure = (id, { message: reason, output }) => {
     const finding = store.get(id);
     if (isCorrection(finding)) {
       // Its fix is still in the pull request. The Gatekeeper counts the failed gate again, up to RETRY_LIMIT.
-      store.transition(finding, "pending_gate", { note: `couldn't correct the failed gate: ${reason}` });
+      store.transition(finding, "pending_gate", { note: `couldn't correct the failed gate: ${reason}`, output });
     } else {
       // Nothing of it is on the branch, so a later attempt may use another one.
-      store.transition(finding, "failed", { patch: { branch: null, base_sha: null, head_sha: null }, note: reason });
+      store.transition(finding, "failed", { patch: { branch: null, base_sha: null, head_sha: null }, note: reason, output });
     }
     log(`fixer: ${id} failed: ${reason}`);
   };
@@ -109,7 +146,7 @@ export function createFixer({ config, store, git, github, tirion, log }) {
       return [];
     } catch (error) {
       if (error instanceof FixFailed) {
-        recordFailure(finding.id, error.message);
+        recordFailure(finding.id, error);
         return [];
       }
       // Git or the network, not the fix. It stays in_progress, so the next pass picks it up where it stopped.
@@ -155,10 +192,8 @@ export function createFixer({ config, store, git, github, tirion, log }) {
 
           // Everything is triaged before the first fix, so a long Tirion run doesn't delay telling a human.
           const safe = store.list("new", "retry").filter(triage);
-          // Corrections come first, because a new fix on the same branch would hide what the gate reported.
-          const ordered = [...safe.filter(({ branch }) => branch !== null), ...safe.filter(({ branch }) => branch === null)];
           const branches = new Map();
-          for (const ready of ordered) {
+          for (const ready of inFixingOrder(safe)) {
             const { source_pr: sourcePr } = ready;
             if (interrupted.has(sourcePr)) continue; // The next pass continues, once the interrupted fix is settled.
             if (ready.branch === null && !branches.has(sourcePr)) branches.set(sourcePr, await branchFor(sourcePr));

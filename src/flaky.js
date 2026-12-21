@@ -1,8 +1,19 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { rawOutput } from "./failure.js";
 import { parseJUnit } from "./junit.js";
 import { run, tail } from "./proc.js";
+
+/** Identifies a test across runs. */
+export const testKey = ({ suite, name, classname, file }) => JSON.stringify([suite, name, classname, file]);
+
+/** The tests that the store knows to be flaky and that aren't fixed yet, as { id, suite, name, classname, file }. */
+export const knownFlakyTests = (store) =>
+  store
+    .list()
+    .filter(({ type, status }) => type === "flaky_test" && !["done", "dropped"].includes(status))
+    .map(({ id, detail: { suite, name, classname, file } }) => ({ id, suite, name, classname, file }));
 
 /** Runs the configured setup command, and refuses one whose output git would pick up as part of a fix. */
 export async function setUpWorktree(git, dir, { setupCommand, timeoutMs }) {
@@ -36,35 +47,47 @@ export function findFlaky(runs) {
   return [...byTest.values()].filter(({ passed, failed }) => passed > 0 && failed > 0);
 }
 
+/** Runs the suite once in `dir`. `problem` says why there are no usable results, if there aren't. */
+export async function runSuite(dir, { command, timeoutMs }) {
+  const reportDir = mkdtempSync(join(tmpdir(), "nightshift-"));
+  try {
+    const report = join(reportDir, "report.xml");
+    const result = await run(command.replaceAll("{report}", `"${report}"`), [], { cwd: dir, shell: true, timeoutMs });
+    const found = existsSync(report) ? parseJUnit(readFileSync(report, "utf8")) : [];
+    // A test file that crashes is reported under its path.
+    const results = found.map((test) => ({ ...test, name: relativeTo(dir, test.name, test.name), file: relativeTo(dir, test.file) }));
+    let problem;
+    if (result.timedOut) problem = "timed out";
+    else if (results.length === 0) problem = "reported no tests";
+    return { results, problem, output: rawOutput(result) };
+  } finally {
+    rmSync(reportDir, { recursive: true, force: true });
+  }
+}
+
 /** Runs the suite repeatedly in a throwaway worktree of the base branch. */
 export async function detectFlakyTests(git, tests) {
   const dir = await git.addWorktree("scan", await git.fetchBase());
-  const reportDir = mkdtempSync(join(tmpdir(), "nightshift-"));
   try {
     await setUpWorktree(git, dir, tests);
     const runs = [];
     for (let index = 1; index <= tests.runs; index += 1) {
-      const report = join(reportDir, `run-${index}.xml`);
-      const result = await run(tests.command.replaceAll("{report}", `"${report}"`), [], { cwd: dir, shell: true, timeoutMs: tests.timeoutMs });
-      const results = existsSync(report) ? parseJUnit(readFileSync(report, "utf8")) : [];
-      if (result.timedOut || results.length === 0) {
-        throw new Error(`test run ${index} of ${tests.runs} ${result.timedOut ? "timed out" : "reported no tests"}: ${tail(result)}`);
-      }
-      runs.push(results.map((test) => ({ ...test, file: relativeTo(dir, test.file) })));
+      const { results, problem, output } = await runSuite(dir, tests);
+      if (problem !== undefined) throw new Error(`test run ${index} of ${tests.runs} ${problem}: ${output.slice(-1500)}`);
+      runs.push(results);
     }
     return findFlaky(runs);
   } finally {
-    rmSync(reportDir, { recursive: true, force: true });
     await git.removeWorktree(dir);
   }
 }
 
-/** Worktree paths change every night, so a finding must not depend on them. */
-function relativeTo(dir, file) {
+/** Worktree paths change every night, so a finding must not depend on them. `otherwise` is for text outside `dir`. */
+function relativeTo(dir, file, otherwise) {
   const normal = file.replaceAll("\\", "/");
   for (const root of [dir, realpathSync.native(dir)]) {
     const prefix = `${root.replaceAll("\\", "/")}/`;
     if (normal.toLowerCase().startsWith(prefix.toLowerCase())) return normal.slice(prefix.length);
   }
-  return normal;
+  return otherwise ?? normal;
 }

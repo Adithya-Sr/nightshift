@@ -54,7 +54,7 @@ async function showStatus({ config, store, runStore }) {
     const { id, status, risk, attempt, pr_number: pr } = finding;
     const origin = originOf(store, finding);
     console.log(`${status.padEnd(13)} ${id}  risk ${risk ?? "not triaged"}  attempt ${attempt}${origin ? `  found in ${origin}` : ""}${pr === null ? "" : `  fix in PR #${pr}`}`);
-    if (status === "needs_human") console.log(`              ${store.transitions(id).at(-1).note.replace(/\s+/g, " ").slice(0, 200)}`);
+    if (["needs_human", "failed"].includes(status)) console.log(`              ${(store.transitions(id).at(-1).note ?? "no reason recorded").replace(/\s+/g, " ").slice(0, 200)}`);
   }
   const lastRun = store.getScanState("last_run");
   console.log(`${findings.length} finding(s). Last scan: ${lastRun?.at ?? "never"}`);

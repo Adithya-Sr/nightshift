@@ -1,6 +1,6 @@
+import { EDITS_BLOCKED, NO_CHANGES } from "./failure.js";
 import { placesTable } from "./fix-prs.js";
 import { byImportance, cell, count, line, place, whatWasChecked } from "./markdown.js";
-import { EDITS_BLOCKED, NO_CHANGES } from "./tirion.js";
 
 const MAX_REASON = 300;
 

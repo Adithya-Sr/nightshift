@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fixesFor, isCrewPull } from "./fix-prs.js";
+import { knownFlakyTests } from "./flaky.js";
 import { replaceFile } from "./log.js";
 import { statusText } from "./main-report.js";
 import { count, renderReport } from "./markdown.js";
@@ -104,7 +105,7 @@ export async function reportPullRequests({ config, store, sonar, github, git, ti
         dir = await git.addWorktree(`pr-${pull.number}`, sha);
         const diffFile = await git.writeDiff(dir, pull.base.sha, sha);
         log(`scanner: PR #${pull.number}, Tirion is reviewing ${sha.slice(0, 12)}`);
-        review = await tirionReview(buildReviewPrompt(pull, diffFile, { known, others }), REVIEW_SCHEMA, dir);
+        review = await tirionReview(buildReviewPrompt(pull, diffFile, { known, others, flaky: knownFlakyTests(store) }), REVIEW_SCHEMA, dir);
         store.saveReview(pull.number, sha, review);
       } finally {
         if (dir !== undefined) await git.removeWorktree(dir);

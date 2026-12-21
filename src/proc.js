@@ -2,6 +2,8 @@ import { spawn, spawnSync } from "node:child_process";
 
 const MAX_OUTPUT = 4_000_000;
 const DRAIN_MS = 2000;
+const KILL_WAIT_MS = 10_000;
+const TASKKILL_MS = 5000;
 const live = new Set();
 
 /** Child processes never see the crew's API tokens. NODE_TEST_CONTEXT would change how `node --test` reports. */
@@ -10,9 +12,12 @@ export function childEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
+/** Ends a command and everything it started. */
 function killTree(child) {
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    const { status } = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: TASKKILL_MS });
+    // At least end the command itself if taskkill couldn't.
+    if (status !== 0) child.kill("SIGKILL");
     return;
   }
   try {
@@ -26,7 +31,10 @@ export function killLiveChildren() {
   for (const child of live) killTree(child);
 }
 
-/** Runs a command to completion. A nonzero exit is returned; only a command that can't start rejects. */
+/**
+ * Runs a command to completion. A nonzero exit is returned; only a command that can't start rejects. After `timeoutMs`
+ * its whole process tree is killed, and the call returns at most 10 seconds later even if something survives that.
+ */
 export function run(command, args, { cwd, env, timeoutMs, shell = false } = {}) {
   return new Promise((resolveRun, reject) => {
     const child = spawn(command, args, {
@@ -46,19 +54,31 @@ export function run(command, args, { cwd, env, timeoutMs, shell = false } = {}) 
       });
     }
     let timedOut = false;
-    const timer =
-      timeoutMs === undefined
-        ? undefined
-        : setTimeout(() => {
-            timedOut = true;
-            killTree(child);
-          }, timeoutMs);
+    let timer;
     let drainTimer;
+    let giveUpTimer;
     const settle = () => {
       clearTimeout(timer);
       clearTimeout(drainTimer);
+      clearTimeout(giveUpTimer);
       live.delete(child);
     };
+    const closeStreams = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        giveUpTimer = setTimeout(() => {
+          settle();
+          closeStreams();
+          child.unref();
+          resolveRun({ code: null, timedOut, ...output });
+        }, KILL_WAIT_MS);
+        killTree(child);
+      }, timeoutMs);
+    }
     child.once("error", (error) => {
       settle();
       reject(new Error(`Can't start ${command}: ${error.message}`));
@@ -67,10 +87,7 @@ export function run(command, args, { cwd, env, timeoutMs, shell = false } = {}) 
     // holding them. Once the command itself has exited, give its last output a moment and move on.
     child.once("exit", () => {
       clearTimeout(timer);
-      drainTimer = setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
-      }, DRAIN_MS);
+      drainTimer = setTimeout(closeStreams, DRAIN_MS);
     });
     child.once("close", (code) => {
       settle();
