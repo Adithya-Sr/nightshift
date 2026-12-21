@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { FileTraceSink } from "@future-agi/omega-core";
+import { placesTable, sourceName } from "./fix-prs.js";
 import { replaceFile } from "./log.js";
 import { count, line } from "./markdown.js";
 
@@ -162,9 +163,10 @@ function agentSection(run, index) {
 
 /**
  * The report. Agents, steps, times, hand-offs and recoveries come from Omega's run records (`runs`, oldest first)
- * and trace (`events`). Omega doesn't know what became of each bug, so `outcome` and `tasks` come from the findings store.
+ * and trace (`events`). Omega doesn't know what became of each bug, so `outcome`, `places` (the pull
+ * requests it checked and fixed) and `tasks` come from the findings store.
  */
-export function renderOmegaReport({ night, runs, events, running, outcome, tasks, summaryPath }) {
+export function renderOmegaReport({ night, runs, events, running, outcome, places, baseBranch, tasks, summaryPath }) {
   const [first] = runs;
   const last = runs.at(-1);
   const byHand = first.metadata.durableTaskScheduleCadence === "manual";
@@ -182,9 +184,11 @@ export function renderOmegaReport({ night, runs, events, running, outcome, tasks
     ...(outcome.failed > 0 ? [`couldn't fix ${outcome.failed}`] : []),
     ...(outcome.sentToYou > 0 ? [`sent ${outcome.sentToYou} to you`] : [])
   ];
+  const checked = places.filter(({ source }) => source !== undefined).map(({ source }) => line(sourceName(source)));
   const story = [
     byHand ? `This night was started by hand on ${dateTime(first.createdAt)}.` : `Omega's scheduler started this night on ${dateTime(first.createdAt)}.`,
     `It ran ${sentence(crew)}, with ${count(handoffs, "hand-off")} between agents${total === undefined || running ? "" : `, in ${duration(total)}`}.`,
+    ...(checked.length > 0 ? [`It checked ${sentence(checked)}.`] : []),
     `${running ? "So far, the" : "The"} crew ${sentence(results)}.`,
     ...(interrupted > 0 ? [`The crew was interrupted ${count(interrupted, "time")}, and Omega picked the work up where it stopped.`] : []),
     outcome.open === 0 ? "No known problem is left open." : `${count(outcome.open, "problem")} ${outcome.open === 1 ? "is" : "are"} open in total.`
@@ -198,6 +202,7 @@ export function renderOmegaReport({ night, runs, events, running, outcome, tasks
       ["Agent runs", "Steps completed", "Hand-offs", "Recoveries", "Found", "Merged", "Fix failed", "Sent to you", "Open now"],
       [[runs.length, steps, handoffs, interrupted, outcome.found, outcome.merged, outcome.failed, outcome.sentToYou, outcome.open]]
     ),
+    ...(places.length > 0 ? ["## Pull requests", placesTable(places, baseBranch)] : []),
     "## How the night unfolded",
     diagram(runs, !running && !failed),
     "## What each agent did",

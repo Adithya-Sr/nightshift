@@ -11,8 +11,10 @@ import { consoleLog, rebuildLifecycleLogs, writeLifecycleLog } from "./log.js";
 import { writeMainReport } from "./main-report.js";
 import { createNight, describeNights } from "./night.js";
 import { runAlone } from "./omega.js";
-import { reportPullRequests } from "./pr-reports.js";
+import { originOf } from "./fix-prs.js";
+import { reportPullRequests, updatePullRequestReports } from "./pr-reports.js";
 import { killLiveChildren, run, tail } from "./proc.js";
+import { requeueFindings } from "./requeue.js";
 import { SonarClient } from "./sonar.js";
 import { FindingsStore, acquireCrewLock } from "./store.js";
 import { runTirion, runTirionReview } from "./tirion.js";
@@ -47,9 +49,11 @@ function openStore(config) {
 const openRunStore = (config) => SqliteDurableRunStore.open(join(config.dataDir, "omega-runs.sqlite"));
 
 async function showStatus({ config, store, runStore }) {
-  const findings = store.list();
-  for (const { id, status, risk, attempt, pr_number: pr } of findings) {
-    console.log(`${status.padEnd(13)} ${id}  risk ${risk ?? "not triaged"}  attempt ${attempt}${pr === null ? "" : `  PR #${pr}`}`);
+  const findings = store.list().filter(({ status }) => status !== "dropped");
+  for (const finding of findings) {
+    const { id, status, risk, attempt, pr_number: pr } = finding;
+    const origin = originOf(store, finding);
+    console.log(`${status.padEnd(13)} ${id}  risk ${risk ?? "not triaged"}  attempt ${attempt}${origin ? `  found in ${origin}` : ""}${pr === null ? "" : `  fix in PR #${pr}`}`);
     if (status === "needs_human") console.log(`              ${store.transitions(id).at(-1).note.replace(/\s+/g, " ").slice(0, 200)}`);
   }
   const lastRun = store.getScanState("last_run");
@@ -59,17 +63,10 @@ async function showStatus({ config, store, runStore }) {
 
 function requeue(config, store, ids) {
   if (ids.length === 0) throw new Error("Usage: npm run requeue -- <finding-id> [<finding-id> ...]");
-  // All are checked first, so a typo doesn't leave only some of them requeued.
-  const findings = [...new Set(ids)].map((id) => {
+  for (const id of requeueFindings(store, ids)) {
     const finding = store.get(id);
-    if (!finding) throw new Error(`There is no finding ${id}`);
-    if (!["failed", "needs_human"].includes(finding.status)) throw new Error(`${id} is ${finding.status}. Only failed and needs_human findings can be requeued.`);
-    return finding;
-  });
-  for (const finding of findings) {
-    // After a person steps in, the finding gets its full number of gate attempts again.
-    store.transition(finding, "retry", { patch: { failed_gates: 0, pr_number: null }, note: "requeued by hand" });
-    console.log(`${finding.id} will be picked up by the next Fixer run${config.guardrails && finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
+    const next = finding.status === "retry" ? "picked up by the next Fixer run" : `checked again by the next Gatekeeper run, in PR #${finding.pr_number}`;
+    console.log(`${id} will be ${next}${config.guardrails && finding.risk === "high" ? ". It's high risk, so you'll have to merge its PR yourself" : ""}`);
   }
 }
 
@@ -110,9 +107,10 @@ async function main([command, ...args]) {
   const updateReport = () => {
     try {
       writeMainReport({ config, store });
+      updatePullRequestReports({ config, store });
     } catch (error) {
       // Everything in it is in the store, so the next agent run writes it again.
-      consoleLog(`report: couldn't write reports/main.md: ${error.message}`);
+      consoleLog(`report: couldn't update reports/: ${error.message}`);
     }
   };
   const { errors } = await selected.run({

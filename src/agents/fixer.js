@@ -1,3 +1,4 @@
+import { isShared, newBranchName } from "../fix-prs.js";
 import { setUpWorktree } from "../flaky.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
@@ -12,11 +13,14 @@ const asFixFailure = (error) => {
   throw new FixFailed(error.message);
 };
 
+/** Whether the finding's fix is already in a pull request, so that this attempt corrects what the gate reported. */
+const isCorrection = (finding) => finding.pr_number !== null;
+
 /**
- * Turns `new` and `retry` findings into pushed branches. In-flight work from an earlier run is
- * settled first.
+ * Turns `new` and `retry` findings into commits on pushed branches. All fixes for one pull request share a branch,
+ * and so do all fixes for the base branch. In-flight work from an earlier run is settled first.
  */
-export function createFixer({ config, store, git, tirion, log }) {
+export function createFixer({ config, store, git, github, tirion, log }) {
   /**
    * The triage decision, made before a finding is claimed. Returns whether the Fixer may work on it;
    * a high-risk finding goes to a human instead. One that is already marked high risk was requeued by a
@@ -37,17 +41,35 @@ export function createFixer({ config, store, git, tirion, log }) {
     return config.guardrails ? `${TRIAGE_NOTE}, requeued by a person, won't be merged automatically` : `${TRIAGE_NOTE}, but guardrails are off`;
   };
 
+  /** The branch for new fixes of one pull request, or of the base branch: one still waiting for its gate, else a new one. */
+  const branchFor = async (sourcePr) => {
+    for (const { branch, source_pr: pr, pr_number: number } of store.fixBranches()) {
+      if (pr !== sourcePr || !isShared(branch)) continue;
+      const members = store.members(branch);
+      if (!members.some(({ status }) => status === "pending_gate") || members.some(({ status }) => status === "needs_human")) continue;
+      // A person may have merged or closed it meanwhile. If GitHub can't say, the Gatekeeper finds out later.
+      const pull = number === null ? undefined : await github.getPullRequest(number).catch(() => undefined);
+      if (pull === undefined || pull.state === "open") return branch;
+    }
+    const branch = newBranchName(sourcePr);
+    store.addFixBranch({ branch, sourcePr, base: sourcePr === null ? null : store.source(sourcePr).head_ref });
+    return branch;
+  };
+
   // Runs one attempt of a finding that is already stored as in_progress.
   const attempt = async (claimed) => {
     let dir;
     try {
-      const baseSha = await git.startAttempt(claimed.branch);
+      const { base, failure_context: failure } = store.fixBranch(claimed.branch);
+      if (claimed.source_pr !== null && !store.source(claimed.source_pr).open) throw new FixFailed(`PR #${claimed.source_pr} was closed`);
+      const baseSha = await git.startAttempt(claimed.branch, base ?? config.baseBranch);
+      if (baseSha === undefined) throw new FixFailed(`the branch ${base} no longer exists`);
       // Saved before Tirion runs: after a crash, commits past this point are this attempt's.
       const finding = store.update(claimed.id, { base_sha: baseSha });
       dir = await git.addWorktree(finding.id, baseSha);
       await setUpWorktree(git, dir, config.tests).catch(asFixFailure);
       log(`fixer: ${finding.id} attempt ${finding.attempt}, running Tirion`);
-      const outcome = await tirion(buildPrompt(finding), dir).catch(asFixFailure);
+      const outcome = await tirion(buildPrompt(finding, isCorrection(finding) ? failure : null), dir).catch(asFixFailure);
       // The message names no vulnerability, because the branch may be public before the fix is merged.
       const message = `Fix ${finding.id}\n\nNightshift-Attempt: ${finding.attempt}`;
       const sha = await git.commitFix(dir, finding.branch, baseSha, message).catch(asFixFailure);
@@ -60,8 +82,24 @@ export function createFixer({ config, store, git, tirion, log }) {
 
   const submitForGate = async (finding, sha, note) => {
     await git.push(finding.branch, sha);
-    store.transition(finding, "pending_gate", { patch: { head_sha: sha }, note: `${note} (${sha.slice(0, 12)})` });
+    store.transition(finding, "pending_gate", {
+      patch: { head_sha: sha },
+      branchPatch: { head_sha: sha, failure_context: null },
+      note: `${note} (${sha.slice(0, 12)})`
+    });
     log(`fixer: ${finding.id} is waiting for the quality gate`);
+  };
+
+  const recordFailure = (id, reason) => {
+    const finding = store.get(id);
+    if (isCorrection(finding)) {
+      // Its fix is still in the pull request. The Gatekeeper counts the failed gate again, up to RETRY_LIMIT.
+      store.transition(finding, "pending_gate", { note: `couldn't correct the failed gate: ${reason}` });
+    } else {
+      // Nothing of it is on the branch, so a later attempt may use another one.
+      store.transition(finding, "failed", { patch: { branch: null, base_sha: null, head_sha: null }, note: reason });
+    }
+    log(`fixer: ${id} failed: ${reason}`);
   };
 
   /** Returns the errors that left the finding unfinished: none, or one. */
@@ -71,8 +109,7 @@ export function createFixer({ config, store, git, tirion, log }) {
       return [];
     } catch (error) {
       if (error instanceof FixFailed) {
-        store.transition(store.get(finding.id), "failed", { note: error.message });
-        log(`fixer: ${finding.id} failed: ${error.message}`);
+        recordFailure(finding.id, error.message);
         return [];
       }
       // Git or the network, not the fix. It stays in_progress, so the next pass picks it up where it stopped.
@@ -84,7 +121,7 @@ export function createFixer({ config, store, git, tirion, log }) {
   return crewAgent({
     id: "fixer",
     name: "Fixer",
-    instructions: "Have Tirion fix each finding on its own branch, then hand the branches over for gating.",
+    instructions: "Have Tirion fix each finding in its own commit, on one branch per checked pull request, then hand the branches over for gating.",
     handoffs: ["gatekeeper"],
     steps: [
       {
@@ -94,10 +131,18 @@ export function createFixer({ config, store, git, tirion, log }) {
         description: "Settle findings left in progress, send high-risk ones to a human, then fix the other new and retry ones, one Tirion run each. Name the agent to hand over to.",
         run: async () => {
           const errors = [];
+          // An interrupted fix can have a commit that isn't pushed yet. Starting another one on its branch would lose it.
+          const interrupted = new Set();
+          const settle = async (finding, work) => {
+            const failed = await guarded(finding, work);
+            if (failed.length > 0) interrupted.add(finding.source_pr);
+            errors.push(...failed);
+          };
+
           const inFlight = store.list("in_progress");
           if (config.repoPath) await git.removeLeftoverWorktrees();
           for (const finding of inFlight) {
-            const failed = await guarded(finding, async () => {
+            await settle(finding, async () => {
               const sha = finding.base_sha === null ? undefined : await git.finishedCommit(finding.branch, finding.base_sha);
               if (sha === undefined) {
                 log(`fixer: ${finding.id} has no finished commit, repeating attempt ${finding.attempt}`);
@@ -106,18 +151,25 @@ export function createFixer({ config, store, git, tirion, log }) {
                 await submitForGate(finding, sha, "recovered a finished commit without running Tirion again");
               }
             });
-            errors.push(...failed);
           }
+
           // Everything is triaged before the first fix, so a long Tirion run doesn't delay telling a human.
           const safe = store.list("new", "retry").filter(triage);
-          for (const ready of safe) {
+          // Corrections come first, because a new fix on the same branch would hide what the gate reported.
+          const ordered = [...safe.filter(({ branch }) => branch !== null), ...safe.filter(({ branch }) => branch === null)];
+          const branches = new Map();
+          for (const ready of ordered) {
+            const { source_pr: sourcePr } = ready;
+            if (interrupted.has(sourcePr)) continue; // The next pass continues, once the interrupted fix is settled.
+            if (ready.branch === null && !branches.has(sourcePr)) branches.set(sourcePr, await branchFor(sourcePr));
             const risk = ready.risk === "high" || riskReasons(ready, config.risk).length > 0 ? "high" : "low";
+            const place = ready.branch === null ? { branch: branches.get(sourcePr), pr_number: null } : {};
             // The checkpoint: stored before any git or Tirion work starts.
             const claimed = store.transition(ready, "in_progress", {
-              patch: { risk, attempt: ready.attempt + 1, branch: ready.id, base_sha: null, head_sha: null },
+              patch: { risk, attempt: ready.attempt + 1, base_sha: null, head_sha: null, ...place },
               note: claimNote(risk)
             });
-            errors.push(...(await guarded(claimed, () => attempt(claimed))));
+            await settle(claimed, () => attempt(claimed));
           }
           // Interrupted fixes go along too: the Gatekeeper waits a moment, then hands them back.
           const open = store.list("pending_gate", "in_progress").length;

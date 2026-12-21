@@ -9,7 +9,7 @@ import { runAlone } from "../src/omega.js";
 import { childEnv } from "../src/proc.js";
 import { buildPrompt } from "../src/prompts.js";
 import { tirionArgs } from "../src/tirion.js";
-import { GIT_ENV, createRepo, cve, git, tempDir, tempStore } from "./helpers.js";
+import { GIT_ENV, createRepo, cve, git, pendingFinding, tempDir, tempStore } from "./helpers.js";
 
 Object.assign(process.env, GIT_ENV);
 
@@ -23,7 +23,7 @@ function fixerContext(t, tirion) {
   return { origin, repoPath, ctx: { config, store, git: new GitRepo(config), tirion, log: () => {} } };
 }
 
-test("a fix is claimed before Tirion runs, then pushed to a branch named after the finding", async (t) => {
+test("a fix is claimed before Tirion runs, then pushed to a branch for main's fixes", async (t) => {
   let during;
   const { ctx, origin, repoPath } = fixerContext(t, async (prompt, cwd) => {
     during = ctx.store.list()[0];
@@ -34,8 +34,9 @@ test("a fix is claimed before Tirion runs, then pushed to a branch named after t
   assert.deepEqual([during.status, during.attempt], ["in_progress", 1]);
   const finding = ctx.store.get(id);
   assert.equal(finding.status, "pending_gate");
-  assert.equal(git(origin, "rev-parse", id), finding.head_sha);
-  assert.equal(git(origin, "show", `${id}:app.js`), "fixed");
+  assert.match(finding.branch, /^nightshift\/main-\d{8}T\d{6}Z$/);
+  assert.equal(git(origin, "rev-parse", finding.branch), finding.head_sha);
+  assert.equal(git(origin, "show", `${finding.branch}:app.js`), "fixed");
   assert.equal(git(repoPath, "show", "main:app.js"), "old");
   assert.equal(git(repoPath, "worktree", "list").split("\n").length, 1);
 });
@@ -63,7 +64,7 @@ for (const [name, tirion, reason] of [
     await runFixer(ctx);
     assert.equal(ctx.store.get(id).status, "failed");
     assert.match(ctx.store.transitions(id).at(-1).note, reason);
-    assert.equal(git(origin, "branch", "--list", id), "");
+    assert.equal(git(origin, "branch", "--list", "nightshift/*"), "");
   });
 }
 
@@ -91,14 +92,44 @@ test("commits Tirion makes itself become part of the one fix commit", async (t) 
   });
   const { id } = ctx.store.addFinding(cve);
   await runFixer(ctx);
-  assert.equal(git(origin, "rev-list", "--count", `main..${id}`), "1");
-  assert.equal(git(origin, "show", `${id}:app.js`), "fixed");
+  const { branch } = ctx.store.get(id);
+  assert.equal(git(origin, "rev-list", "--count", `main..${branch}`), "1");
+  assert.equal(git(origin, "show", `${branch}:app.js`), "fixed");
+});
+
+test("an interrupted push holds back the other fixes for its branch, so no commit is lost", async (t) => {
+  let runs = 0;
+  const { ctx, origin } = fixerContext(t, async (prompt, cwd) => {
+    runs += 1;
+    writeFileSync(join(cwd, `fix-${runs}.txt`), "x");
+  });
+  ctx.store.addFinding(cve);
+  ctx.store.addFinding({ ...cve, identity: { issue: "B" } });
+  const push = ctx.git.push.bind(ctx.git);
+  ctx.git.push = async () => { throw new Error("offline"); };
+  await runFixer(ctx);
+  assert.deepEqual([runs, ctx.store.list().map(({ status }) => status).sort()], [1, ["in_progress", "new"]]);
+  ctx.git.push = push;
+  await runFixer(ctx);
+  const [{ branch }, other] = ctx.store.list();
+  assert.deepEqual([runs, other.branch], [2, branch]);
+  assert.equal(git(origin, "rev-list", "--count", `main..${branch}`), "2");
+});
+
+test("a correction that changes nothing goes back to the gate with its fix", async (t) => {
+  const { ctx } = fixerContext(t, async () => {});
+  const { id } = pendingFinding(ctx.store);
+  ctx.store.savePullRequest(id, { number: 7, described: 1 });
+  ctx.store.transition(ctx.store.get(id), "retry", { branchPatch: { failed_gates: 1, failure_context: "new_coverage: 10" } });
+  await runFixer(ctx);
+  assert.deepEqual([ctx.store.get(id).status, ctx.store.fixBranch(id).failed_gates], ["pending_gate", 1]);
+  assert.match(ctx.store.transitions(id).at(-1).note, /^couldn't correct the failed gate/);
 });
 
 test("a retry prompt carries the gate failure", () => {
-  const finding = { type: "cve", detail: { message: "m" }, failure_context: "new_coverage: 10" };
-  assert.match(buildPrompt(finding), /new_coverage: 10/);
-  assert.doesNotMatch(buildPrompt({ ...finding, failure_context: null }), /quality gate/);
+  const finding = { type: "cve", detail: { message: "m" } };
+  assert.match(buildPrompt(finding, "new_coverage: 10"), /new_coverage: 10/);
+  assert.doesNotMatch(buildPrompt(finding, null), /quality gate/);
 });
 
 test("Tirion is called with --prompt and only the options that are set", () => {

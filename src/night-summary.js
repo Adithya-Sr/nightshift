@@ -1,3 +1,4 @@
+import { placesTable } from "./fix-prs.js";
 import { byImportance, cell, count, line, place, whatWasChecked } from "./markdown.js";
 import { EDITS_BLOCKED, NO_CHANGES } from "./tirion.js";
 
@@ -8,7 +9,7 @@ const short = (text) => {
   return line(flat.length > MAX_REASON ? `${flat.slice(0, MAX_REASON)}...` : flat);
 };
 const requeueCommand = (problems) => `\`\`\`powershell\nnpm run requeue -- ${problems.map(({ id }) => id).join(" ")}\nnpm run night\n\`\`\``;
-const item = (problem, reason) => `- [ ] ${line(problem.title).replace(/\.$/, "")}, ${place(problem)} (\`${problem.id}\`)${reason ? `: ${short(reason)}` : ""}`;
+const item = (problem, reason) => `- [ ] ${line(problem.title).replace(/\.$/, "")}, ${place(problem)}${problem.origin ? ` in ${line(problem.origin)}` : ""} (\`${problem.id}\`)${reason ? `: ${short(reason)}` : ""}`;
 const list = (problems, reasonOf = () => undefined) => problems.map((problem) => item(problem, reasonOf(problem))).join("\n");
 
 /** How many findings reached a status during the night. */
@@ -44,8 +45,12 @@ export function buildTasks({ open, errors, running }) {
   add(otherFailed, (n) => `Look at ${count(n, "failed fix", "failed fixes")}`, list(otherFailed, reason), "Fix them yourself, or retry after removing the cause:", requeueCommand(otherFailed));
 
   const human = having("needs_human");
-  const withPr = human.filter(({ finding }) => finding.pr_number !== null);
-  add(withPr, (n) => `Review ${count(n, "pull request")}`, withPr.map((p) => `- [ ] PR #${p.finding.pr_number}: ${line(p.title)} (\`${p.id}\`): ${short(reason(p))}`).join("\n"));
+  const pulls = [...Map.groupBy(human.filter(({ finding }) => finding.pr_number !== null), ({ finding }) => finding.pr_number)];
+  add(
+    pulls,
+    (n) => `Review ${count(n, "pull request")} with fixes`,
+    pulls.map(([number, fixed]) => `- [ ] PR #${number}, ${count(fixed.length, "fix", "fixes")} for ${line(fixed[0].origin ?? "the base branch")}: ${short(reason(fixed[0]))}`).join("\n")
+  );
   const risky = human.filter(({ finding }) => finding.pr_number === null);
   add(
     risky,
@@ -71,7 +76,7 @@ function changesTable(transitions, problems) {
   const rows = [...byFinding].map(([id, steps]) => {
     const problem = problems.find((item) => item.id === id);
     const path = [steps[0].from_status, ...steps.map(({ to_status: to }) => to)].filter(Boolean).join(" → ");
-    return `| \`${id}\` | ${line(problem.title)} | ${cell(problem)} | ${path} | ${short(steps.at(-1).note ?? "")} |`;
+    return `| \`${id}\` | ${line(problem.title)} | ${cell(problem)}${problem.origin ? ` in ${line(problem.origin)}` : ""} | ${path} | ${short(steps.at(-1).note ?? "")} |`;
   });
   return ["| Finding | Problem | Where | What happened | Last note |", "|---|---|---|---|---|", ...rows].join("\n");
 }
@@ -80,7 +85,7 @@ function changesTable(transitions, problems) {
  * runs/<night>/summary.md. "What happened" covers only this night's `transitions`. "What to do" covers everything
  * that is open now, because a problem left from an earlier night still needs someone.
  */
-export function renderNightSummary({ night, running, startedAt, at, agents, transitions, open, closed, errors, checks }) {
+export function renderNightSummary({ night, running, startedAt, at, agents, transitions, open, closed, errors, checks, places, baseBranch }) {
   const failedAgent = !running && agents.at(-1)?.endsWith(" failed");
   const state = running ? "Not finished" : failedAgent ? "Stopped, because an agent failed" : "Finished";
   const tasks = buildTasks({ open, errors, running });
@@ -101,9 +106,10 @@ export function renderNightSummary({ night, running, startedAt, at, agents, tran
       `| Fix failed | ${reached(transitions, "failed")} |`,
       `| Sent to you | ${reached(transitions, "needs_human")} |`,
       `| **Open now, from all nights** | **${open.length}** |`
-    ].join("\n"),
-    "## What to do"
+    ].join("\n")
   );
+  if (places.length > 0) parts.push("## Pull requests", placesTable(places, baseBranch));
+  parts.push("## What to do");
   if (tasks.length === 0) parts.push(running ? "Nothing so far." : "Nothing. No problem needs you.");
   for (const [index, [title, ...body]] of tasks.entries()) parts.push(`### ${index + 1}. ${title}`, ...body);
 

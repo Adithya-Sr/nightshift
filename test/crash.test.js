@@ -50,6 +50,7 @@ async function startServices(t, origin) {
       pulls.push({ number: pulls.length + 1, branch: body.head });
       return view(pulls.at(-1));
     }],
+    ["PATCH", /^\/gh\/repos\/o\/r\/pulls\/(\d+)$/, ([, number]) => view(pulls[number - 1])],
     ["GET", /^\/gh\/repos\/o\/r\/pulls\/(\d+)$/, ([, number]) => view(pulls[number - 1])],
     ["PUT", /^\/gh\/repos\/o\/r\/pulls\/(\d+)\/merge$/, ([, number], _, { sha }) => {
       const pull = pulls[number - 1];
@@ -183,7 +184,7 @@ test("killed after any side effect, the crew resumes without losing or repeating
   await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, worker));
   if (failures.length > 0) throw failures[0];
   t.diagnostic(`${kills} kills, after: ${[...covered].join(", ")}`);
-  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "transition", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
+  for (const name of ["omega.createIfAbsent", "omega.claim", "omega.checkpoint", "omega.update", "addFinding", "saveDocs", "saveCodeReview", "finishScan", "addFixBranch", "transitionAll", "savePullRequest", "update", "tirion", "commitFix", "push", "createPullRequest", "savePoll", "mergePullRequest"]) {
     assert.ok(covered.has(name), `never killed after ${name}`);
   }
 });

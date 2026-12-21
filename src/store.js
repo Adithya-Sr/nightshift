@@ -5,16 +5,18 @@ import { DatabaseSync } from "node:sqlite";
 
 // Every status change the crew may make. Anything else is a bug and throws.
 const ALLOWED = {
-  new: ["in_progress", "needs_human"],
-  retry: ["in_progress", "needs_human"],
+  new: ["in_progress", "needs_human", "dropped"],
+  retry: ["in_progress", "needs_human", "dropped"],
   in_progress: ["pending_gate", "failed"],
-  pending_gate: ["done", "retry", "needs_human"],
-  failed: ["retry"],
-  needs_human: ["retry", "pending_gate"],
-  done: []
+  pending_gate: ["done", "retry", "needs_human", "dropped"],
+  failed: ["retry", "dropped"],
+  needs_human: ["retry", "pending_gate", "dropped"],
+  done: [],
+  dropped: ["new"] // Only for bugs in a pull request: it was closed, or they are gone from it.
 };
 
-const PATCHABLE = ["risk", "attempt", "failed_gates", "failure_context", "branch", "base_sha", "head_sha", "pr_number"];
+const PATCHABLE = ["risk", "attempt", "branch", "base_sha", "head_sha", "pr_number"];
+const BRANCH_PATCHABLE = ["head_sha", "failed_gates", "failure_context"];
 
 const FINDINGS_COLUMNS = `(
   id TEXT PRIMARY KEY,
@@ -24,10 +26,11 @@ const FINDINGS_COLUMNS = `(
   last_seen_at TEXT NOT NULL,
   detail TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN
-    ('new', 'in_progress', 'pending_gate', 'retry', 'failed', 'done', 'needs_human')),
+    ('new', 'in_progress', 'pending_gate', 'retry', 'failed', 'done', 'needs_human', 'dropped')),
+  source_pr INTEGER, -- the pull request the bug is in; NULL when it's in the base branch
   risk TEXT CHECK (risk IN ('low', 'high')), -- NULL until triage
   attempt INTEGER NOT NULL DEFAULT 0,
-  failed_gates INTEGER NOT NULL DEFAULT 0,
+  failed_gates INTEGER NOT NULL DEFAULT 0, -- this and the next are only read from older stores, see fix_branches
   failure_context TEXT,
   branch TEXT,
   base_sha TEXT,
@@ -38,6 +41,28 @@ const FINDINGS_COLUMNS = `(
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS findings ${FINDINGS_COLUMNS};
+CREATE TABLE IF NOT EXISTS fix_branches ( -- one per fix pull request, shared by all the findings it fixes
+  branch TEXT PRIMARY KEY,
+  source_pr INTEGER,
+  base TEXT, -- where it merges into; NULL for the base branch
+  head_sha TEXT,
+  pr_number INTEGER,
+  pr_url TEXT,
+  described INTEGER NOT NULL DEFAULT 0, -- how many findings the pull request's description lists
+  failed_gates INTEGER NOT NULL DEFAULT 0,
+  failure_context TEXT, -- set while the branch has a failed gate to correct
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_prs ( -- the pull requests the crew checked
+  number INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  author TEXT NOT NULL,
+  url TEXT,
+  head_ref TEXT NOT NULL,
+  open INTEGER NOT NULL,
+  checked_at TEXT NOT NULL,
+  report TEXT NOT NULL -- JSON, what reports/pr-<number>.md shows
+);
 CREATE TABLE IF NOT EXISTS gate_polls (
   finding_id TEXT NOT NULL REFERENCES findings(id),
   attempt INTEGER NOT NULL,
@@ -110,7 +135,7 @@ export class FindingsStore {
   }
 
   /**
-   * Stores from earlier versions lack the risk column or the newer finding types. SQLite can't change a CHECK,
+   * Stores from earlier versions lack newer columns, finding types or statuses. SQLite can't change a CHECK,
    * so the table is rebuilt the way its documentation describes, with foreign keys off until it's back in place.
    */
   #upgradeFindings() {
@@ -118,7 +143,7 @@ export class FindingsStore {
     this.#transaction(() => {
       const columns = this.#db.prepare("SELECT name FROM pragma_table_info('findings')").all().map(({ name }) => name);
       const { sql } = this.#db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'findings'").get();
-      if (columns.includes("risk") && sql.includes("'code_bug'")) return;
+      if (columns.includes("risk") && columns.includes("source_pr") && sql.includes("'code_bug'")) return;
       const names = columns.join(", ");
       this.#db.exec(`
         CREATE TABLE findings_upgraded ${FINDINGS_COLUMNS};
@@ -126,6 +151,18 @@ export class FindingsStore {
         DROP TABLE findings;
         ALTER TABLE findings_upgraded RENAME TO findings;
       `);
+      if (columns.includes("source_pr")) return;
+      // Each finding used to have its own branch. Pushed ones keep it and settle there, the others join a shared one.
+      this.#db
+        .prepare("UPDATE findings SET branch = NULL, base_sha = NULL, head_sha = NULL WHERE status = 'failed' OR (status IN ('new', 'retry') AND failure_context IS NULL)")
+        .run();
+      this.#db
+        .prepare(
+          `INSERT OR IGNORE INTO fix_branches (branch, head_sha, pr_number, described, failed_gates, failure_context, created_at)
+           SELECT branch, head_sha, pr_number, 1, failed_gates, CASE status WHEN 'pending_gate' THEN NULL ELSE failure_context END, updated_at
+           FROM findings WHERE branch IS NOT NULL`
+        )
+        .run();
     });
     this.#db.exec("PRAGMA foreign_keys = ON");
   }
@@ -162,15 +199,15 @@ export class FindingsStore {
     return result;
   }
 
-  #insertFinding({ type, identity, detail }, now) {
+  #insertFinding({ type, identity, detail, sourcePr = null }, now) {
     const hash = contentHash(type, identity);
     const id = `${type.replaceAll("_", "-")}-${hash.slice(0, 12)}`;
     const { changes } = this.#db
       .prepare(
-        `INSERT INTO findings (id, content_hash, type, detected_at, last_seen_at, detail, status, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'new', ?) ON CONFLICT (content_hash) DO NOTHING`
+        `INSERT INTO findings (id, content_hash, type, detected_at, last_seen_at, detail, status, source_pr, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?) ON CONFLICT (content_hash) DO NOTHING`
       )
-      .run(id, hash, type, now, now, JSON.stringify(detail), now);
+      .run(id, hash, type, now, now, JSON.stringify(detail), sourcePr, now);
     const created = Number(changes) === 1;
     if (created) this.#recordTransition(id, null, "new", 0, now, "detected");
     else this.#markSeen(id, now);
@@ -181,16 +218,19 @@ export class FindingsStore {
     this.#db.prepare("UPDATE findings SET last_seen_at = ? WHERE id = ?").run(now, id);
   }
 
-  /** Records what a finished check of one finding type found. Findings of that type that aren't in `docs` are gone. */
-  saveDocs(type, docs) {
+  /**
+   * Records what a finished check of one finding type found, in the base branch or in one pull request. Findings of
+   * that type and place that aren't in `docs` are gone.
+   */
+  saveDocs(type, docs, sourcePr = null) {
     const now = this.#clock();
     this.#transaction(() => {
       this.#db
         .prepare(
-          `INSERT INTO finding_docs (finding_id, doc, present, checked_at) SELECT id, NULL, 0, ? FROM findings WHERE type = ?
+          `INSERT INTO finding_docs (finding_id, doc, present, checked_at) SELECT id, NULL, 0, ? FROM findings WHERE type = ? AND source_pr IS ?
            ON CONFLICT (finding_id) DO UPDATE SET present = 0, checked_at = excluded.checked_at`
         )
-        .run(now, type);
+        .run(now, type, sourcePr);
       for (const { id, doc } of docs) this.#saveDoc(id, doc, now);
     });
   }
@@ -230,7 +270,7 @@ export class FindingsStore {
   #markBugsGone(paths, now) {
     const inFiles = new Set(paths);
     const update = this.#db.prepare("UPDATE finding_docs SET present = 0, checked_at = ? WHERE finding_id = ?");
-    for (const { id, detail } of this.#db.prepare("SELECT id, detail FROM findings WHERE type = 'code_bug'").all()) {
+    for (const { id, detail } of this.#db.prepare("SELECT id, detail FROM findings WHERE type = 'code_bug' AND source_pr IS NULL").all()) {
       if (inFiles.has(JSON.parse(detail).file)) update.run(now, id);
     }
   }
@@ -286,34 +326,101 @@ export class FindingsStore {
    * Moves a finding to `to`, applying `patch` in the same commit. It applies only if the stored
    * status and attempt still match `finding`, so a stale caller can't overwrite newer progress.
    */
-  transition(finding, to, { patch = {}, note } = {}) {
-    if (!ALLOWED[finding.status]?.includes(to)) {
-      throw new Error(`${finding.id}: ${finding.status} -> ${to} is not an allowed transition`);
-    }
+  transition(finding, to, options) {
+    return this.transitionAll([finding], to, options)[0];
+  }
+
+  /**
+   * The same for several findings of one fix branch, all in one commit. `branchPatch` updates that branch's row in
+   * the same commit, so a finding and its branch can't disagree after a crash.
+   */
+  transitionAll(findings, to, { patch = {}, branchPatch, note } = {}) {
+    const wrong = findings.find(({ status }) => !ALLOWED[status]?.includes(to));
+    if (wrong !== undefined) throw new Error(`${wrong.id}: ${wrong.status} -> ${to} is not an allowed transition`);
+    if (findings.length === 0) return [];
     const now = this.#clock();
     const { sets, values } = this.#patchSql(patch);
     this.#transaction(() => {
-      const { changes } = this.#db
-        .prepare(`UPDATE findings SET ${[...sets, "status = ?", "updated_at = ?"].join(", ")} WHERE id = ? AND status = ? AND attempt = ?`)
-        .run(...values, to, now, finding.id, finding.status, finding.attempt);
-      if (Number(changes) !== 1) throw new Error(`${finding.id} changed while it was being processed`);
-      this.#recordTransition(finding.id, finding.status, to, patch.attempt ?? finding.attempt, now, note);
+      for (const finding of findings) {
+        const { changes } = this.#db
+          .prepare(`UPDATE findings SET ${[...sets, "status = ?", "updated_at = ?"].join(", ")} WHERE id = ? AND status = ? AND attempt = ?`)
+          .run(...values, to, now, finding.id, finding.status, finding.attempt);
+        if (Number(changes) !== 1) throw new Error(`${finding.id} changed while it was being processed`);
+        this.#recordTransition(finding.id, finding.status, to, patch.attempt ?? finding.attempt, now, note);
+      }
+      if (branchPatch !== undefined) {
+        const forBranch = this.#patchSql(branchPatch, BRANCH_PATCHABLE);
+        this.#db.prepare(`UPDATE fix_branches SET ${forBranch.sets.join(", ")} WHERE branch = ?`).run(...forBranch.values, findings[0].branch);
+      }
     });
-    this.#onTransition(finding.id);
-    return this.get(finding.id);
+    for (const { id } of findings) this.#onTransition(id);
+    return findings.map(({ id }) => this.get(id));
   }
 
-  /** Saves progress that isn't a status change, such as the attempt's base commit or the PR number. */
+  /** Adds a branch for fixes. Its findings are claimed right after, and a branch without any is ignored. */
+  addFixBranch({ branch, sourcePr, base }) {
+    this.#db.prepare("INSERT OR IGNORE INTO fix_branches (branch, source_pr, base, created_at) VALUES (?, ?, ?, ?)").run(branch, sourcePr, base, this.#clock());
+  }
+
+  fixBranch(branch) {
+    return this.#db.prepare("SELECT * FROM fix_branches WHERE branch = ?").get(branch);
+  }
+
+  /** Every fix branch, oldest first. */
+  fixBranches() {
+    return this.#db.prepare("SELECT * FROM fix_branches ORDER BY created_at, branch").all();
+  }
+
+  /** The findings a fix branch holds, or is about to. */
+  members(branch) {
+    return this.#db.prepare("SELECT * FROM findings WHERE branch = ? ORDER BY detected_at, id").all(branch).map((row) => this.#row(row));
+  }
+
+  /** Saves a branch's pull request, and how many findings its description lists. */
+  savePullRequest(branch, { number, url, described }) {
+    this.#transaction(() => {
+      this.#db.prepare("UPDATE fix_branches SET pr_number = ?, pr_url = ?, described = ? WHERE branch = ?").run(number, url ?? null, described, branch);
+      this.#db.prepare("UPDATE findings SET pr_number = ? WHERE branch = ?").run(number, branch);
+    });
+    return this.fixBranch(branch);
+  }
+
+  /** Saves a pull request the crew checked. */
+  saveSource({ number, title, author, url, headRef, open, checkedAt, report }) {
+    this.#db
+      .prepare(
+        `INSERT INTO source_prs (number, title, author, url, head_ref, open, checked_at, report) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (number) DO UPDATE SET title = excluded.title, author = excluded.author, url = excluded.url,
+           head_ref = excluded.head_ref, open = excluded.open, checked_at = excluded.checked_at, report = excluded.report`
+      )
+      .run(number, title, author, url ?? null, headRef, open ? 1 : 0, checkedAt, JSON.stringify(report));
+    return this.source(number);
+  }
+
+  closeSource(number) {
+    this.#db.prepare("UPDATE source_prs SET open = 0 WHERE number = ?").run(number);
+  }
+
+  source(number) {
+    const row = this.#db.prepare("SELECT * FROM source_prs WHERE number = ?").get(number);
+    return row === undefined ? undefined : { ...row, report: JSON.parse(row.report) };
+  }
+
+  sources() {
+    return this.#db.prepare("SELECT * FROM source_prs ORDER BY number").all().map((row) => ({ ...row, report: JSON.parse(row.report) }));
+  }
+
+  /** Saves progress that isn't a status change, such as the attempt's base commit. */
   update(id, patch) {
     const { sets, values } = this.#patchSql(patch);
     this.#db.prepare(`UPDATE findings SET ${[...sets, "updated_at = ?"].join(", ")} WHERE id = ?`).run(...values, this.#clock(), id);
     return this.get(id);
   }
 
-  #patchSql(patch) {
+  #patchSql(patch, allowed = PATCHABLE) {
     const keys = Object.keys(patch);
-    const unknown = keys.find((key) => !PATCHABLE.includes(key));
-    if (unknown !== undefined) throw new Error(`findings.${unknown} can't be patched`);
+    const unknown = keys.find((key) => !allowed.includes(key));
+    if (unknown !== undefined) throw new Error(`${unknown} can't be patched`);
     return { sets: keys.map((key) => `${key} = ?`), values: keys.map((key) => patch[key]) };
   }
 

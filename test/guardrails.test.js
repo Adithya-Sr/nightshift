@@ -34,7 +34,7 @@ function setUp(t) {
         pullRequestGate: async () => ({ result: gate }),
         gateFailureDetail: async () => "new_coverage: 10"
       },
-      github: { findPullRequest: async () => pull, getPullRequest: async () => pull, mergePullRequest: async () => void (calls.merged += 1) },
+      github: { findPullRequest: async () => pull, updatePullRequest: async () => {}, getPullRequest: async () => pull, mergePullRequest: async () => void (calls.merged += 1) },
       git: {
         startAttempt: async () => "b".repeat(40),
         addWorktree: async () => "dir",
@@ -61,7 +61,7 @@ test("with guardrails off, high-risk findings are fixed, pushed and merged by al
   const { store, calls, night, statuses } = setUp(t);
   assert.deepEqual(await night("FALSE"), ALL);
   assert.deepEqual(statuses(), ["done", "done", "done"]);
-  assert.deepEqual(calls, { tirion: 3, pushed: 3, merged: 3 });
+  assert.deepEqual(calls, { tirion: 3, pushed: 3, merged: 1 }, "three fixes in one pull request");
   assert.ok(store.list().every(({ risk }) => risk === "high"), "the risk is still recorded");
 });
 
@@ -72,7 +72,7 @@ test("turning guardrails off releases what earlier nights held", async (t) => {
   assert.deepEqual(await night("TRUE"), ["scanner"], "held findings stay held while guardrails are on");
   assert.deepEqual(await night("FALSE"), ALL);
   assert.deepEqual(statuses(), ["done", "done", "done"]);
-  assert.equal(calls.merged, 3);
+  assert.equal(calls.merged, 1);
 });
 
 test("a failed fix is tried again only up to RETRY_LIMIT attempts", async (t) => {

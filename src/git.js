@@ -39,12 +39,13 @@ export class GitRepo {
   }
 
   /**
-   * Returns the commit an attempt starts from: the pushed branch on a retry, else the base branch.
-   * The local branch is set to it, so any later commit on that branch was made by this attempt.
+   * Returns the commit an attempt starts from: the pushed branch if it holds earlier fixes, else `base`. The local
+   * branch is set to it, so any later commit on that branch was made by this attempt. Undefined if `base` is gone.
    */
-  async startAttempt(branch) {
-    const baseTip = await this.fetchBase();
-    const start = (await this.#resolve(`refs/remotes/origin/${branch}`)) ?? baseTip;
+  async startAttempt(branch, base = this.baseBranch) {
+    await this.fetchBase();
+    const start = (await this.#resolve(`refs/remotes/origin/${branch}`)) ?? (await this.#resolve(`refs/remotes/origin/${base}`));
+    if (start === undefined) return undefined;
     await this.#git(["update-ref", `refs/heads/${branch}`, start]);
     return start;
   }

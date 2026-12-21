@@ -74,7 +74,7 @@ export async function reviewCodebase({ config, store, git, tirionReview, log }) 
 
   async function reviewBatch(batch) {
     const paths = new Set(batch.map(({ path }) => path));
-    const open = store.listWithDocs().filter(({ status, present }) => status !== "done" && present !== 0);
+    const open = store.listWithDocs().filter(({ status, present, source_pr: pr }) => pr === null && status !== "done" && present !== 0);
     const known = open.filter(({ type, detail }) => type === "code_bug" && paths.has(detail.file));
     const fromSonar = open.filter(({ detail }) => detail.component && paths.has(pathOf(detail.component)));
 

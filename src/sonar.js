@@ -92,7 +92,7 @@ export class SonarClient {
    */
   async pullRequestGate(prNumber, headSha) {
     const analysed = await this.#pullRequestAnalysis(prNumber);
-    if (analysed === undefined) return { result: "WAITING", reason: "SonarQube Cloud hasn't analysed the PR yet" };
+    if (analysed === undefined) return { result: "WAITING", analysed: false, reason: "SonarQube Cloud hasn't analysed the PR yet" };
     const sha = analysed.commit?.sha ?? "";
     if (!isSameCommit(sha, headSha)) {
       return { result: "WAITING", reason: `the latest analysis is for commit ${sha || "unknown"}, not ${headSha}` };

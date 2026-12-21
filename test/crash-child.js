@@ -62,9 +62,9 @@ const runStore = await SqliteDurableRunStore.open(join(config.dataDir, "omega-ru
 const { errors } = await createNight({
   config,
   runStore: killable(runStore, ["createIfAbsent", "claim", "checkpoint", "update", "recoverStale"], "omega."),
-  store: killable(store, ["addFinding", "transition", "update", "savePoll", "finishScan", "saveDocs", "saveCodeReview"]),
+  store: killable(store, ["addFinding", "addFixBranch", "transitionAll", "savePullRequest", "update", "savePoll", "finishScan", "saveDocs", "saveCodeReview"]),
   git: killable(new GitRepo(config), ["startAttempt", "addWorktree", "commitFix", "push", "removeWorktree"]),
-  github: killable(new GitHubClient(config.github), ["createPullRequest", "mergePullRequest"]),
+  github: killable(new GitHubClient(config.github), ["createPullRequest", "updatePullRequest", "mergePullRequest"]),
   sonar: new SonarClient(config.sonar),
   tirion: (...args) => fake.tirion(...args),
   tirionReview: async () => ({ bugs: [] }),

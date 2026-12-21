@@ -26,7 +26,7 @@ function crew(t, { issues = [], hotspots = [], gates = [], now, tirion = async (
       pullRequestGate: async () => ({ result: gates.shift() ?? "WAITING", reason: "r" }),
       gateFailureDetail: async () => "new_coverage: 10"
     },
-    github: { findPullRequest: async () => pull, getPullRequest: async () => pull, mergePullRequest: async () => ignore() },
+    github: { findPullRequest: async () => pull, updatePullRequest: async () => {}, getPullRequest: async () => pull, mergePullRequest: async () => ignore() },
     git: {
       startAttempt: async () => "b".repeat(40),
       addWorktree: async () => "dir",
