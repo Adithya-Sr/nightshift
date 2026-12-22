@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { SqliteDurableRunStore } from "@future-agi/omega-core";
 import { approveFix, rejectFix } from "./approval.js";
@@ -20,6 +21,7 @@ import { killLiveChildren, run, tail } from "./proc.js";
 import { requeueFindings } from "./requeue.js";
 import { SonarClient } from "./sonar.js";
 import { FindingsStore, acquireCrewLock } from "./store.js";
+import { refreshData } from "./refresh.js";
 import { createSupervisor, openNightIn, restartFromEnv } from "./supervisor.js";
 import { recordingTirion } from "./usage.js";
 import { runTirion, runTirionReview } from "./tirion.js";
@@ -142,8 +144,34 @@ async function superviseCrew(config) {
   if (status === "stopped") process.exitCode = 130;
 }
 
+/** `npm run refresh`: forgets all the crew's data after a confirmation, or at once with --yes. */
+async function refresh(config, args) {
+  const names = await refreshData({
+    config,
+    confirm: async (found) => {
+      console.log(`This deletes everything in ${config.dataDir}:\n${found.map((name) => `  ${name}`).join("\n")}`);
+      console.log("That is every finding and its history, Omega's runs and memory of lessons, and the Tirion costs. reports/, runs/ and omega-reports/ are kept.");
+      if (args.includes("--yes")) return true;
+      if (!process.stdin.isTTY) throw new Error("Run it in a terminal to confirm, or add --yes: npm run refresh -- --yes");
+      const prompt = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return (await prompt.question('Type "yes" to delete it: ')).trim().toLowerCase() === "yes";
+      } finally {
+        prompt.close();
+      }
+    }
+  });
+  if (names === undefined) console.log("Nothing was deleted.");
+  else if (names.length === 0) console.log("There is nothing to forget.");
+  else console.log("Done. The next night starts afresh. Branches and pull requests on GitHub are left as they are.");
+}
+
 async function main([command, ...args]) {
   const config = loadConfig();
+  if (command === "refresh") {
+    await refresh(config, args);
+    return;
+  }
   if (command === "start") {
     await superviseCrew(config);
     return;
@@ -159,7 +187,7 @@ async function main([command, ...args]) {
   }
 
   const selected = Object.hasOwn(COMMANDS, command ?? "") ? COMMANDS[command] : undefined;
-  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${["start", ...Object.keys(COMMANDS), "status", "requeue <finding-id> ...", "approve <finding-id>", "reject <finding-id> [reason]"].join(" | ")}`);
+  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${["start", ...Object.keys(COMMANDS), "status", "requeue <finding-id> ...", "approve <finding-id>", "reject <finding-id> [reason]", "refresh [--yes]"].join(" | ")}`);
   await preflight(config, selected.needs);
 
   const release = acquireCrewLock(config.dataDir);

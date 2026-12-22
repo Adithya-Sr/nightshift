@@ -19,6 +19,7 @@
     "approve": "node src/cli.js approve",
     "reject": "node src/cli.js reject",
     "demo:plug": "node scripts/demo-plug.js",
+    "refresh": "node src/cli.js refresh",
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {

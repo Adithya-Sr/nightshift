@@ -29,6 +29,7 @@ npm start               # every night from here on
 | `npm run requeue -- <finding-id> ...` | Send one or more `failed` or `needs_human` findings back to the Fixer |
 | `npm run approve -- <finding-id>` | Merge the pull request of a high-risk fix that [waits for your approval](#approving-high-risk-fixes) |
 | `npm run reject -- <finding-id> [reason]` | Turn it down. It becomes `needs_human` |
+| `npm run refresh` | [Forget everything](#starting-afresh) the crew knows, to analyse a project afresh. Keeps reports and logs |
 | `npm run demo:plug` | Kill the crew during a Tirion run and watch it [come back](#the-supervisor). Prints PASS or FAIL |
 | `npm test` | Run the tests. The crash test takes several minutes. |
 
@@ -344,6 +345,14 @@ A finding's id comes from a hash of what identifies it, such as the Sonar issue 
 2026-12-18T02:00:09.120Z cve-1a2b3c4d5e6f new attempt=0 | detected
 2026-12-18T02:00:09.311Z cve-1a2b3c4d5e6f new -> in_progress attempt=1 | triage: low risk
 ```
+
+## Starting afresh
+
+`npm run refresh` deletes everything in `.nightshift/`: every finding and its history, fix branches, reviews, scan state and Tirion's costs (`findings.sqlite`), Omega's durable runs (`omega-runs.sqlite`), Omega's memory of lessons (`memory/`) and the worktrees. The next night starts as if it were the first.
+
+It lists what it will delete and asks you to type `yes`. `npm run refresh -- --yes` skips the question. It refuses while a crew is running, so stop `npm start` first.
+
+It keeps `reports/`, `runs/` and `omega-reports/`. It doesn't touch the target repository's branches or the pull requests on GitHub, so close old fix PRs yourself if you don't want them. To analyse another project, change `TARGET_REPO_PATH`, `GITHUB_REPOSITORY` and `SONAR_PROJECT_KEY` in `.env` too. The code is in `src/refresh.js`.
 
 ## The supervisor
 
