@@ -1,4 +1,4 @@
-# nightshift
+# nocturn
 
 Three agents that look after a repository overnight. The Scanner finds problems in the base branch and in open pull requests, the Fixer has Tirion fix them one at a time, and the Gatekeeper merges fixes only after a SonarQube Cloud quality gate passes. It opens [one pull request with fixes per pull request it checks](#pull-requests-with-fixes), not one per bug. High-risk findings skip all that and go straight to a human. The Scanner also has Tirion review the code. The results are in [one report on the base branch](#the-main-report) and [one for every pull request](#pull-request-reports).
 
