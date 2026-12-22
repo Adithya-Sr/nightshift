@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { FindingsStore } from "../src/store.js";
 
 export const GIT_ENV = {
@@ -11,8 +11,22 @@ export const GIT_ENV = {
   GIT_COMMITTER_EMAIL: "test@example.com"
 };
 
+/** The full path of a program in PATH, so that the tests run the same git every time. */
+function findInPath(name) {
+  const extensions = process.platform === "win32" ? [".exe", ".cmd"] : [""];
+  for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    for (const extension of extensions) {
+      const file = join(dir, `${name}${extension}`);
+      if (existsSync(file)) return file;
+    }
+  }
+  throw new Error(`${name} isn't in PATH`);
+}
+
+const GIT = findInPath("git");
+
 export function git(cwd, ...args) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV }, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync(GIT, args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV }, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
 const remove = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

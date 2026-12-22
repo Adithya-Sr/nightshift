@@ -125,11 +125,20 @@ CREATE TABLE IF NOT EXISTS tirion_runs ( -- every Tirion run, with what Tirion s
 );
 `; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since, check_<step>, night:<night>, open_night, latest_night and lessons_given:<finding>:<attempt>, each as JSON.
 
+/**
+ * Orders by UTF-16 code units, as sort() does by default. Not localeCompare: a different order would change the
+ * content hash, and with it the id, of every stored finding.
+ */
+const byCodeUnit = (a, b) => {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+};
+
 /** JSON with sorted keys, so equal content always hashes the same. */
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object") {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+    return `{${Object.keys(value).sort(byCodeUnit).map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value ?? null);
 }

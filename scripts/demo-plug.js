@@ -55,8 +55,12 @@ export async function runDemo({ log = console.log } = {}) {
 
     log("demo: started a night, waiting until Tirion is running");
     const started = Date.now();
-    while (!existsSync(join(dataDir, "tirion-running")) && settled === undefined && Date.now() - started < WAIT_MS) await sleep(100);
-    if (settled !== undefined || !existsSync(join(dataDir, "tirion-running"))) {
+    // `settled` is set by the supervisor's promise while this loop sleeps.
+    const tirionStarted = () => existsSync(join(dataDir, "tirion-running"));
+    const crewEnded = () => settled !== undefined;
+    const timedOut = () => Date.now() - started >= WAIT_MS;
+    while (!tirionStarted() && !crewEnded() && !timedOut()) await sleep(100);
+    if (crewEnded() || !tirionStarted()) {
       supervisor.stop();
       await running;
       return { pass: false, failures: ["Tirion never started"], lines: [] };
