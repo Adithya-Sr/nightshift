@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { SqliteDurableRunStore } from "@future-agi/omega-core";
 import { approveFix, rejectFix } from "./approval.js";
 import { Lessons } from "./lessons.js";
@@ -19,11 +20,13 @@ import { killLiveChildren, run, tail } from "./proc.js";
 import { requeueFindings } from "./requeue.js";
 import { SonarClient } from "./sonar.js";
 import { FindingsStore, acquireCrewLock } from "./store.js";
+import { createSupervisor, openNightIn, restartFromEnv } from "./supervisor.js";
 import { runTirion, runTirionReview } from "./tirion.js";
 
 const CREW = ["scanner", "fixer", "gatekeeper"];
 const COMMANDS = {
-  start: { needs: CREW, run: (ctx) => createNight(ctx, { watch: true }).watch() },
+  // What `npm start` runs as its child process, see superviseCrew.
+  crew: { needs: CREW, run: (ctx) => createNight(ctx, { watch: true, restart: restartFromEnv() }).watch() },
   night: { needs: CREW, run: (ctx) => createNight(ctx).runNow() },
   scanner: { needs: ["scanner"], run: (ctx) => runAlone(createScanner(ctx)) },
   fixer: { needs: ["fixer"], run: (ctx) => runAlone(createFixer(ctx)) },
@@ -105,8 +108,45 @@ const PERSON_COMMANDS = {
   reject
 };
 
+/** Refuses to start what can't work: missing settings, a wrong TARGET_REPO_PATH or TIRION_BIN. */
+async function preflight(config, needs) {
+  requireFor(needs);
+  if (config.repoPath && !existsSync(join(config.repoPath, ".git"))) throw new Error(`TARGET_REPO_PATH isn't a git checkout: ${config.repoPath}`);
+  if (needs.includes("fixer") || needs.includes("reports")) {
+    // A wrong TIRION_BIN would otherwise mark every finding failed, or leave every report incomplete.
+    const version = await run(config.tirion.bin, ["--version"], { timeoutMs: 60_000 });
+    if (version.code !== 0) throw new Error(`${config.tirion.bin} --version failed: ${tail(version)}`);
+  }
+}
+
+/**
+ * `npm start`: runs the crew as a child process and restarts it when it exits unexpectedly. The checks run here first,
+ * so that a setting that can't work fails once instead of on every restart. Ctrl-C stops the child and its children.
+ */
+async function superviseCrew(config) {
+  await preflight(config, CREW);
+  // Another crew would make every child exit at once.
+  acquireCrewLock(config.dataDir)();
+  const supervisor = createSupervisor({
+    command: process.execPath,
+    args: [fileURLToPath(import.meta.url), "crew"],
+    restartDelayMs: config.restartDelayMs,
+    maxRestarts: config.maxRestarts,
+    readNight: () => openNightIn(config.dataDir),
+    log: consoleLog
+  });
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => supervisor.stop());
+  const { status } = await supervisor.run();
+  if (status === "gave_up") process.exitCode = 1;
+  if (status === "stopped") process.exitCode = 130;
+}
+
 async function main([command, ...args]) {
   const config = loadConfig();
+  if (command === "start") {
+    await superviseCrew(config);
+    return;
+  }
   if (Object.hasOwn(PERSON_COMMANDS, command ?? "")) {
     const store = openStore(config);
     try {
@@ -118,15 +158,8 @@ async function main([command, ...args]) {
   }
 
   const selected = Object.hasOwn(COMMANDS, command ?? "") ? COMMANDS[command] : undefined;
-  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${[...Object.keys(COMMANDS), "status", "requeue <finding-id> ...", "approve <finding-id>", "reject <finding-id> [reason]"].join(" | ")}`);
-  requireFor(selected.needs);
-  if (config.repoPath && !existsSync(join(config.repoPath, ".git"))) throw new Error(`TARGET_REPO_PATH isn't a git checkout: ${config.repoPath}`);
-
-  if (selected.needs.includes("fixer") || selected.needs.includes("reports")) {
-    // A wrong TIRION_BIN would otherwise mark every finding failed, or leave every report incomplete.
-    const version = await run(config.tirion.bin, ["--version"], { timeoutMs: 60_000 });
-    if (version.code !== 0) throw new Error(`${config.tirion.bin} --version failed: ${tail(version)}`);
-  }
+  if (selected === undefined) throw new Error(`Usage: node src/cli.js ${["start", ...Object.keys(COMMANDS), "status", "requeue <finding-id> ...", "approve <finding-id>", "reject <finding-id> [reason]"].join(" | ")}`);
+  await preflight(config, selected.needs);
 
   const release = acquireCrewLock(config.dataDir);
   const store = openStore(config);

@@ -42,6 +42,10 @@ export function loadConfig(env = process.env) {
   if (!Number.isFinite(nightHours) || nightHours < 0 || nightHours > 23) throw new Error("NIGHT_HOURS must be a number from 0 to 23");
   const guardrails = text("GUARDRAILS", "TRUE").toUpperCase();
   if (!["TRUE", "FALSE"].includes(guardrails)) throw new Error("GUARDRAILS must be TRUE or FALSE");
+  const restartDelay = Number(text("RESTART_DELAY_SECONDS", "5"));
+  if (!Number.isFinite(restartDelay) || restartDelay < 0) throw new Error("RESTART_DELAY_SECONDS must be 0 or more");
+  const maxRestarts = Number(text("MAX_RESTARTS_PER_NIGHT", "20"));
+  if (!Number.isInteger(maxRestarts) || maxRestarts < 0) throw new Error("MAX_RESTARTS_PER_NIGHT must be a whole number");
   const proofTests = text("PROOF_TESTS", "TRUE").toUpperCase();
   if (!["TRUE", "FALSE"].includes(proofTests)) throw new Error("PROOF_TESTS must be TRUE or FALSE");
   const riskSeverity = text("RISK_SEVERITY", "CRITICAL").toUpperCase();
@@ -63,6 +67,8 @@ export function loadConfig(env = process.env) {
     scanIntervalMs: positive("SCAN_INTERVAL_MINUTES", 60) * 60_000,
     guardrails: guardrails === "TRUE",
     proofTests: proofTests === "TRUE",
+    restartDelayMs: restartDelay * 1000,
+    maxRestarts,
     reviewRuns,
     retryLimit,
     pollMs: positive("GATE_POLL_SECONDS", 30) * 1000,
