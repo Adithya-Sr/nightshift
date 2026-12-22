@@ -1,6 +1,6 @@
 // Runs the real crew for crash.test.js, and kills itself after the side effect numbered KILL_AFTER.
 // Only Tirion is replaced. Sonar and GitHub are the real clients, talking to the test's server.
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteDurableRunStore } from "@future-agi/omega-core";
 import { loadConfig } from "../src/config.js";
@@ -12,6 +12,7 @@ import { writeMainReport } from "../src/main-report.js";
 import { createNight } from "../src/night.js";
 import { SonarClient } from "../src/sonar.js";
 import { FindingsStore, acquireCrewLock } from "../src/store.js";
+import { restartFromEnv } from "../src/supervisor.js";
 
 const loaded = loadConfig();
 // One test run instead of five: flaky test detection has its own tests, and this crew starts over a hundred times.
@@ -56,6 +57,12 @@ rebuildLifecycleLogs(config.runsDir, store);
 const fake = {
   tirion: async (prompt, cwd) => {
     appendFileSync(join(config.dataDir, "tirion-runs"), "x");
+    // For the demo of the supervisor: the first Tirion run waits until the process is killed.
+    if (process.env.HANG_FIRST_TIRION && readFileSync(join(config.dataDir, "tirion-runs"), "utf8").length === 1) {
+      writeFileSync(join(config.dataDir, "tirion-running"), String(process.pid));
+      // A timer keeps the process alive, as a real Tirion run would.
+      await new Promise(() => setInterval(() => {}, 1000));
+    }
     writeFileSync(join(cwd, "app.js"), `fixed ${Math.random()}\n`);
     // The proof test, which the test command reports as failing until app.js is fixed.
     writeFileSync(join(cwd, "proof.txt"), "nightshift: reproduces\n");
@@ -93,5 +100,5 @@ const { errors } = await createNight({
   tirionReview: async () => ({ bugs: [] }),
   updateReport: () => writeMainReport({ config, store }),
   log: () => {}
-}).runNow();
+}, { restart: restartFromEnv() }).runNow();
 if (errors.length > 0) throw new Error(errors.join("\n"));

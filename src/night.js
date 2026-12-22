@@ -110,8 +110,11 @@ async function nightlySchedule({ config, store, runStore }, now, start) {
   };
 }
 
-/** Wires the three agents, the run store and the schedule together. `now`, `sleep` and `every` (a timer) are for tests. */
-export function createNight(crewCtx, { now = () => new Date(), watch = false, sleep, every } = {}) {
+/**
+ * Wires the three agents, the run store and the schedule together. `restart` is set when the supervisor restarted this
+ * process, see supervisor.js. `now`, `sleep` and `every` (a timer) are for tests.
+ */
+export function createNight(crewCtx, { now = () => new Date(), watch = false, sleep, every, restart } = {}) {
   const nightLog = new NightLog({ ...crewCtx, now, every });
   const ctx = {
     ...crewCtx,
@@ -172,7 +175,7 @@ export function createNight(crewCtx, { now = () => new Date(), watch = false, sl
     /** Finishes an interrupted night, or runs a new one now. Returns the problems that were left at the end. */
     async runNow() {
       await controller.recoverHandoffs();
-      await nightLog.recover();
+      await nightLog.recover(restart);
       const unfinished = [...(await ctx.runStore.list("queued")), ...(await ctx.runStore.list("running"))];
       if (unfinished.length > 0) ctx.log("omega: resuming the interrupted night");
       else await queueNight({ scheduleId: "by-hand", taskId: "night", cadence: "manual" }, true);
@@ -183,7 +186,7 @@ export function createNight(crewCtx, { now = () => new Date(), watch = false, sl
     /** Runs every night as it falls due, until the process is stopped. */
     async watch() {
       await controller.recoverHandoffs();
-      await nightLog.recover();
+      await nightLog.recover(restart);
       const { nextRunAt } = omegaDurableTaskScheduleDueState(await nightlySchedule(ctx, now(), true), now().toISOString());
       ctx.log(`omega: watching the schedule, next night at ${nextRunAt}`);
       // With maxRuns and no idle timeout, the worker keeps polling an empty queue.

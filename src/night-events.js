@@ -1,10 +1,10 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SILENCE_MS, isSilence, silenceText } from "./gaps.js";
+import { SILENCE_MS, interruptionText, isSilence, silenceText } from "./gaps.js";
 import { transitionText } from "./log.js";
 import { count } from "./markdown.js";
 import { reached } from "./night-summary.js";
-import { duration } from "./time.js";
+import { duration, timeOfDay } from "./time.js";
 
 const TICK_MS = 60_000;
 const HEARTBEAT_MS = 10 * 60_000;
@@ -145,18 +145,23 @@ export class NightEvents {
     this.#save({ aliveAt: at, heartbeatAt: at });
   }
 
-  /** Called when a new process takes over a night. `runs` are the night's Omega runs so far. */
-  resumed(runs) {
+  /**
+   * Called when a new process takes over a night. `runs` are the night's Omega runs so far. `restart` is set when the
+   * supervisor started this process after the last one exited, as { code, exitedAt }.
+   */
+  resumed(runs, restart) {
     if (this.state.endedAt !== undefined) return; // Only its summary is missing.
     this.#endCutOffLine();
     this.#logTransitions();
     const { aliveAt, startedAt, gaps } = this.state;
     const to = this.#time();
     // Nights from before the crew noted signs of life have Omega's, which it saves with every run.
-    const from = aliveAt ?? runs.map(({ updatedAt }) => updatedAt).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? startedAt;
+    // The supervisor knows when the last process exited. Otherwise its last sign of life is the best guess.
+    const from = restart?.exitedAt ?? aliveAt ?? runs.map(({ updatedAt }) => updatedAt).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? startedAt;
     const inProgress = this.#store.list("in_progress").map(({ id }) => id);
-    const gap = { from, to, restarted: true, inProgress, repeated: [] };
+    const gap = { from, to, restarted: true, ...(restart ? { automatic: { code: restart.code } } : {}), inProgress, repeated: [] };
     if (isSilence(gap)) this.#append(to, silenceText(gap));
+    if (restart) this.#append(to, `crew process exited with code ${restart.code} at ${timeOfDay(from)}, restarted automatically at ${timeOfDay(to)}`);
     const cycle = Math.max(1, runs.filter(({ agent, status }) => agent.id === "scanner" && status !== "queued").length);
     this.#append(to, `RESUMED night ${this.#night} at cycle ${cycle}; ${inProgress.length} finding(s) in progress recovered`);
     this.#save({ cycle, aliveAt: to, gaps: [...gaps, gap] });
@@ -235,6 +240,8 @@ export class NightEvents {
       this.#endCycle();
       const { startedAt, gaps } = this.state;
       const at = this.#time();
+      // How many attempts each automatic restart cost is only known now.
+      for (const [index, gap] of gaps.filter(({ automatic }) => automatic).entries()) this.#append(at, `automatic restart ${index + 1}: ${interruptionText(gap)}`);
       this.#append(at, `night ${this.#night} ended after ${duration(Math.max(0, Date.parse(at) - Date.parse(startedAt)))}, with ${count(gaps.length, "interruption")}`);
       this.#save({ endedAt: at });
     }

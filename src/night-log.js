@@ -119,12 +119,12 @@ export class NightLog {
    * Called at every start, before any agent. If a night is open, the crew was killed in it: this records the
    * interruption, and completes the summary if the night's last agent had already finished.
    */
-  async recover() {
+  async recover(restart) {
     const night = this.#store.getScanState("open_night") ?? undefined;
     if (night === undefined) return;
     this.#night = night;
     this.#events.open(night);
-    this.#events.resumed(await this.#runs());
+    this.#events.resumed(await this.#runs(), restart);
     await this.#omegaReports.open(night);
     await this.agentFinished();
   }

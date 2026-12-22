@@ -121,7 +121,7 @@ function timeRows({ runs, gaps, active, missed, timeOf }) {
     ["Active time of the night", duration(active)],
     ...(missed > 0 ? [["Time without activity", duration(missed)]] : []),
     ...[...Map.groupBy(runs, ({ agent }) => agent.id).values()].map((own) => [`${own[0].agent.name}, ${count(own.length, "run")}`, duration(sum(own.map(timeOf)))]),
-    ...gaps.map((gap, index) => [`Interruption ${index + 1}`, interruptionText(gap)])
+    ...gaps.map((gap, index) => [`Interruption ${index + 1}${gap.automatic ? " (automatic restart)" : ""}`, interruptionText(gap)])
   ];
 }
 
@@ -204,6 +204,7 @@ export function renderOmegaReport({ night, runs, events, running, at, gaps, outc
   const handoffs = runs.filter(({ output }) => output?.handoff !== undefined).length;
   const steps = runs.flatMap(stepsOf).length;
   const recovered = sum(runs.map(recoveries));
+  const automatic = gaps.filter((gap) => gap.automatic).length;
   const timeOf = (run) => activeTime(run, gaps, at);
   const wholeNight = { createdAt: first.createdAt, startedAt: first.startedAt, endedAt: running ? undefined : last.endedAt };
   const active = timeOf(wholeNight);
@@ -229,6 +230,7 @@ export function renderOmegaReport({ night, runs, events, running, at, gaps, outc
     `It ran ${sentence(crew)}, with ${count(handoffs, "hand-off")} between agents${took}${activePart}.`,
     ...(checked.length > 0 ? [`It checked ${sentence(checked)}.`] : []),
     `${running ? "So far, the" : "The"} crew ${sentence(results)}.`,
+    ...(automatic > 0 ? [`The supervisor of \`npm start\` restarted the crew process automatically ${count(automatic, "time")}.`] : []),
     ...(gaps.length > 0 ? [`The crew was interrupted ${count(gaps.length, "time")}, and Omega picked the work up where it stopped.`] : []),
     outcome.open === 0 ? "No known problem is left open." : `${count(outcome.open, "problem")} ${outcome.open === 1 ? "is" : "are"} open in total.`
   ];
@@ -238,8 +240,8 @@ export function renderOmegaReport({ night, runs, events, running, at, gaps, outc
   parts.push(
     "## At a glance",
     table(
-      ["Agent runs", "Steps completed", "Hand-offs", "Recoveries", "Found", "Merged", "Fix failed", "Sent to you", "Waiting for approval", "Open now"],
-      [[runs.length, steps, handoffs, recovered, outcome.found, outcome.merged, outcome.failed, outcome.sentToYou, outcome.awaiting, outcome.open]]
+      ["Agent runs", "Steps completed", "Hand-offs", "Recoveries", "Automatic restarts", "Found", "Merged", "Fix failed", "Sent to you", "Waiting for approval", "Open now"],
+      [[runs.length, steps, handoffs, recovered, automatic, outcome.found, outcome.merged, outcome.failed, outcome.sentToYou, outcome.awaiting, outcome.open]]
     ),
     table(["Time", "This night, in UTC"], timeRows({ runs, gaps, active, missed, timeOf })),
     ...sections,

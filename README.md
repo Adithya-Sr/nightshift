@@ -19,7 +19,7 @@ npm start               # every night from here on
 
 | Command | What it does |
 |---|---|
-| `npm start` | Stay running and start a night at `NIGHTLY_AT` (UTC) every day |
+| `npm start` | Stay running and start a night at `NIGHTLY_AT` (UTC) every day. [Restarts the crew](#the-supervisor) if it crashes |
 | `npm run night` | Finish an interrupted night if there is one, otherwise run a full night now |
 | `npm run scanner` | Only the Scanner, once, without handing over |
 | `npm run fixer` | Only the Fixer, once, without handing over |
@@ -29,11 +29,12 @@ npm start               # every night from here on
 | `npm run requeue -- <finding-id> ...` | Send one or more `failed` or `needs_human` findings back to the Fixer |
 | `npm run approve -- <finding-id>` | Merge the pull request of a high-risk fix that [waits for your approval](#approving-high-risk-fixes) |
 | `npm run reject -- <finding-id> [reason]` | Turn it down. It becomes `needs_human` |
+| `npm run demo:plug` | Kill the crew during a Tirion run and watch it [come back](#the-supervisor). Prints PASS or FAIL |
 | `npm test` | Run the tests. The crash test takes several minutes. |
 
 Only one crew runs at a time. While `npm start` is running, the other commands exit with a message, except `status`, `requeue`, `approve` and `reject`. The one-off commands exit with code 1 if a problem was left at the end, such as an API being unreachable.
 
-There is no cron job, but `npm start` only works while its process and the computer are running. Use whatever keeps services alive on your system, such as systemd, pm2, or a Windows Task Scheduler task that runs at log-on. If it was down at `NIGHTLY_AT`, it runs that night as soon as it's back. If it missed several nights, it runs only the latest.
+There is no cron job, but `npm start` only works while its process and the computer are running. It restarts the crew after a crash by itself, but not itself or the computer. Use whatever keeps services alive on your system, such as systemd, pm2, or a Windows Task Scheduler task that runs at log-on. If it was down at `NIGHTLY_AT`, it runs that night as soon as it's back. If it missed several nights, it runs only the latest.
 
 **Before the first unattended run**, know that each low-risk finding costs at least one Tirion run and that its fix is merged into `BASE_BRANCH` with nobody reviewing it. Check that the [triage rule](#triage) suits your repository. Run `npm run scanner` and `npm run status` first to see how much work is waiting. The Scanner also uses Tirion: up to `CODE_REVIEW_RUNS` runs per scan for the base branch, and one for each open pull request it hasn't reviewed yet, with no limit per night.
 
@@ -330,6 +331,19 @@ A finding's id comes from a hash of what identifies it, such as the Sonar issue 
 2026-12-18T02:00:09.120Z cve-1a2b3c4d5e6f new attempt=0 | detected
 2026-12-18T02:00:09.311Z cve-1a2b3c4d5e6f new -> in_progress attempt=1 | triage: low risk
 ```
+
+## The supervisor
+
+`npm start` doesn't run the crew itself. It runs it as a child process (`node src/cli.js crew`) and watches it:
+
+- If the crew process exits for any reason, it's started again after `RESTART_DELAY_SECONDS` (5 by default). Omega's durable runs and the findings store make it continue the same night, as [below](#how-it-survives-a-crash).
+- At most `MAX_RESTARTS_PER_NIGHT` times per night (20 by default). After that the supervisor stops with exit code 1, so that a crew that can't run doesn't loop all night.
+- Ctrl-C stops the crew and every process it started, with `taskkill /T /F` on Windows and through its process group elsewhere, and nothing is restarted.
+- Settings, `TARGET_REPO_PATH`, `TIRION_BIN` and the crew lock are checked once before the first start, so a mistake there fails at once.
+
+A restart by the supervisor is marked as automatic. `night.log` gets `crew process exited with code 1 at 21:25, restarted automatically at 21:25` before the `RESUMED` line, and, when the night ends, how many attempts each restart repeated. The night report counts automatic restarts in "At a glance" and lists each one as `crew process exited with code 1 at 21:25, restarted automatically at 21:25, Omega resumed the night; 1 attempt(s) repeated`. When a person starts the crew again, the line stays "interrupted at ..., Omega resumed at ...".
+
+`npm run demo:plug` shows it on this computer, with a throwaway repository and Sonar and GitHub faked on 127.0.0.1. It starts a night, waits until Tirion is running, kills the crew's whole process tree, and checks that the supervisor restarted it, that the night finished, and that the finding went through each step once, with only the killed Tirion run repeated. The code is in `src/supervisor.js` and `scripts/demo-plug.js`.
 
 ## How it survives a crash
 

@@ -12,8 +12,8 @@ export function childEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
-/** Ends a command and everything it started. */
-function killTree(child) {
+/** Ends a command and everything it started. On Windows with taskkill /T /F, elsewhere through its process group. */
+export function killTree(child) {
   if (process.platform === "win32") {
     const { status } = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: TASKKILL_MS });
     // At least end the command itself if taskkill couldn't.
