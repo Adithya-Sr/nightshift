@@ -83,7 +83,7 @@ function ratioText(numbers, value) {
 /** The "Cost and value" section, as Markdown parts. */
 export function costSection({ tonight, soFar }, value, tonightLabel = "Tonight") {
   const columns = tonight === undefined ? [soFar] : [tonight, soFar];
-  const row = (label, cell) => [label, ...columns.map(cell)];
+  const row = (label, cell) => [label, ...columns.map((numbers) => cell(numbers))];
   const runs = (numbers) => `${numbers.total.runs}${numbers.total.unknown > 0 ? `, ${numbers.total.unknown} without a cost line` : ""}`;
   const rows = [
     row("Tirion cost", (numbers) => costText(numbers.total)),

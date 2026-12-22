@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { join } from "node:path";
 
 const MAX_OUTPUT = 4_000_000;
 const DRAIN_MS = 2000;
@@ -15,7 +16,9 @@ export function childEnv(extra = {}) {
 /** Ends a command and everything it started. On Windows with taskkill /T /F, elsewhere through its process group. */
 export function killTree(child) {
   if (process.platform === "win32") {
-    const { status } = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: TASKKILL_MS });
+    // By its full path, so that a taskkill.exe earlier in PATH can't run instead.
+    const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+    const { status } = spawnSync(taskkill, ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: TASKKILL_MS });
     // At least end the command itself if taskkill couldn't.
     if (status !== 0) child.kill("SIGKILL");
     return;

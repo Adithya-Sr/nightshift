@@ -29,7 +29,8 @@ const stripTags = (html) => html.replace(/<[^>]+>/g, "");
 /** Sonar describes its rules in simple HTML. */
 export function htmlToMarkdown(html) {
   const code = [];
-  const keep = (markdown) => `\u0000${code.push(markdown) - 1}\u0000`;
+  // A private-use character marks kept code, because HTML from Sonar never contains one.
+  const keep = (markdown) => `\uE000${code.push(markdown) - 1}\uE000`;
   return html
     .replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (_, body) => `\n\n${keep(fence(decode(stripTags(body)).replace(/^\n+|\s+$/g, "")))}\n\n`)
     .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, body) => keep(`\`${decode(stripTags(body))}\``))
@@ -41,7 +42,7 @@ export function htmlToMarkdown(html) {
     .replace(/[ \t]*\n[ \t]*/g, "\n")
     .replace(/\n-\s+/g, "\n- ")
     .replace(/\n{3,}/g, "\n\n")
-    .replace(/\u0000(\d+)\u0000/g, (_, index) => code[index])
+    .replace(/\uE000(\d+)\uE000/g, (_, index) => code[index])
     .trim();
 }
 

@@ -120,7 +120,7 @@ function timeRows({ runs, gaps, active, missed, timeOf }) {
   return [
     ["Active time of the night", duration(active)],
     ...(missed > 0 ? [["Time without activity", duration(missed)]] : []),
-    ...[...Map.groupBy(runs, ({ agent }) => agent.id).values()].map((own) => [`${own[0].agent.name}, ${count(own.length, "run")}`, duration(sum(own.map(timeOf)))]),
+    ...[...Map.groupBy(runs, ({ agent }) => agent.id).values()].map((own) => [`${own[0].agent.name}, ${count(own.length, "run")}`, duration(sum(own.map((run) => timeOf(run))))]),
     ...gaps.map((gap, index) => [`Interruption ${index + 1}${gap.automatic ? " (automatic restart)" : ""}`, interruptionText(gap)])
   ];
 }
