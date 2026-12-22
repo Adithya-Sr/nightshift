@@ -2,9 +2,9 @@
 
 **A crew of three AI agents that scans a repository overnight, fixes what it finds, and merges only what SonarQube Cloud's quality gate passes. You read one report in the morning.**
 
-Security and reliability backlogs grow because the fixes are small but tedious: a missing `await`, a regex open to backtracking, an unescaped value, a flaky test. Each takes an engineer half an hour of context switching, so they wait. nightshift does them while nobody is working. It finds problems with SonarQube Cloud and an AI code review, has the Tirion coding agent fix each one with a test that proves it, and merges a fix only after SonarQube Cloud has judged the exact commit. It stops for a person whenever a change is risky.
+Security and reliability backlogs grow because the fixes are small but tedious: a missing `await`, a regex open to backtracking, an unescaped value, a flaky test. Each takes an engineer half an hour of context switching, so they wait. nocturn does them while nobody is working. It finds problems with SonarQube Cloud and an AI code review, has the Tirion coding agent fix each one with a test that proves it, and merges a fix only after SonarQube Cloud has judged the exact commit. It stops for a person whenever a change is risky.
 
-In a [5 h 20 min run on a demo app](#evidence) it found 38 problems, merged 16 fixes, sent 10 to a person with a reason, and survived an interruption without losing work. Tirion cost at least $11.98, which is $0.29 per merged fix.
+In a [5 h 20 min run on a demo app](#evidence) it found 38 problems, merged 16 fixes, sent 10 to a person with a reason, and survived an interruption without losing work. Tirion cost at least $11.98, which is $0.29 per merged fix. An earlier run took 8 h 54 min.
 
 - [Quick start](#quick-start)
 - [The crew](#the-crew)
@@ -180,7 +180,7 @@ The crash test in `npm test` does the same automatically: it kills the crew afte
 
 ## Evidence
 
-These are from one night on [restaurant-demo](https://github.com/Adithya-Sr/restaurant-demo), a small Express and Next.js app with planted bugs. The night started at 07:52 UTC on 22 December 2026 and ran 5 h 20 min:
+These are from one night on [restaurant-demo](https://github.com/Adithya-Sr/restaurant-demo), a small Express and Next.js app with planted bugs. The night started at 07:52 UTC on 22 December 2026 and ran 5 h 20 min. An earlier night, on 20 December 2026, ran 8 h 54 min:
 
 | File | What it shows |
 |---|---|
@@ -194,7 +194,7 @@ The merged fixes are in [restaurant-demo PR #29](https://github.com/Adithya-Sr/r
 SonarQube Cloud projects:
 
 - [restaurant-demo](https://sonarcloud.io/project/overview?id=Adithya-Sr_restaurant-demo): the gates the crew merged by
-- [nightshift itself](https://sonarcloud.io/project/overview?id=Adithya-Sr_nightshift): this code
+- [nocturn itself](https://sonarcloud.io/project/overview?id=Adithya-Sr_nightshift): this code
 
 ## What you get in the morning
 
