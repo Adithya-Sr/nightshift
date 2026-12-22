@@ -136,7 +136,7 @@ const whatWasChecked = (checks) => ["## What was checked", checks.map(({ name, n
  * The one report on the base branch. `open` and `closed` are problems with an `id` and a `status`. A check that
  * was `skipped` by choice is listed, but doesn't make the report incomplete.
  */
-export function renderMainReport({ repository, branch, scannedAt, at, checks, open, closed }) {
+export function renderMainReport({ repository, branch, scannedAt, at, checks, open, closed, cost = [] }) {
   const sorted = byImportance(open);
   const rules = collectRules(sorted);
   const unfinished = checks.filter(({ complete, skipped }) => !complete && !skipped);
@@ -169,7 +169,7 @@ export function renderMainReport({ repository, branch, scannedAt, at, checks, op
       ["| Problem | Where | What happened |", "|---|---|---|", ...byImportance(closed).map((p) => `| ${line(p.title)} | ${cell(p)} | ${line(p.status)} |`)].join("\n")
     );
   }
-  parts.push(...whatWasChecked(checks), ...rulesSection(rules));
+  parts.push(...cost, ...whatWasChecked(checks), ...rulesSection(rules));
   return `${parts.join("\n\n")}\n`;
 }
 

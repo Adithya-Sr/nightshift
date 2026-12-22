@@ -156,6 +156,19 @@ Some findings skip the proof, and the reports say why: those in GitHub Actions o
 
 The crew can't tell a test that reproduces the problem from one that only fails on the old code because it can't load there, for example because it imports a function the fix adds. Both count as a reproduction. The code is in `src/proof.js`.
 
+## Cost and value
+
+Every Tirion run, for a fix or a review, is stored in the `tirion_runs` table of `.nightshift/findings.sqlite` with the finding and attempt, or the pull request, it was for. Its model, input and output tokens and cost are read from the summary line Tirion prints at the end, such as `claude-opus-5-5, 220,174 input and 3,446 output tokens, $0.39`. A run without that line is stored as unknown, and totals that include one say "at least". Nothing is guessed. The time is measured by the crew.
+
+The night's Omega report and `reports/main.md` have a section "Cost and value", for that night (in `main.md`, the latest night) and for all nights so far:
+
+- Tirion's total cost, runs and minutes
+- The cost per merged fix, with all its attempts
+- The cost of attempts that failed, failed their gate or went to a person, and of code reviews
+- **Estimates:** engineer hours saved, which is merged fixes times `HOURS_SAVED_PER_FIX` (1.5), their value at `ENGINEER_HOURLY_COST` (60) in `CURRENCY` (USD), and the value to cost ratio. These come from the settings, not from measurement, and the report says so. Tirion's costs are in US dollars, so the ratio is only given when `CURRENCY=USD`.
+
+Each fix in a pull request's description shows what its Tirion runs cost. The code is in `src/usage.js` and `src/cost.js`.
+
 ## Why a fix failed
 
 `reports/main.md`, the night's `summary.md`, Omega's report and `npm run status` show one short reason:

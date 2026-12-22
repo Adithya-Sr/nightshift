@@ -69,6 +69,9 @@ test("each night gets a dated folder with a report and Omega's logs", async (t) 
   assert.match(report, /\*\*Handed over to the Fixer:\*\* 1 finding to fix\./);
   assert.match(report, /scanner->>fixer: 1 finding to fix\n[\s\S]*gatekeeper-->>omega: night finished/);
   assert.match(report, /Nothing\. Enjoy your coffee\./);
+  // The fake Tirion prints no summary line, so both of its runs are stored without a cost.
+  assert.match(report, /## Cost and value\n\n\| {2}\| Tonight \| So far \|\n[\s\S]*\| Tirion cost \| unknown \| unknown \|\n\| Tirion runs \| 2, 2 without a cost line \|/);
+  assert.match(report, /\| Engineer hours saved \(estimate\) \| 1\.5 h \|/);
 
   const runs = JSON.parse(read(FOLDER, "omega-logs", "runs.json"));
   assert.deepEqual(runs.map(({ agent }) => agent.id), ["scanner", "fixer", "gatekeeper", "fixer", "gatekeeper"]);

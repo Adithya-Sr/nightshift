@@ -107,7 +107,7 @@ export async function reportPullRequests({ config, store, sonar, github, git, ti
         dir = await git.addWorktree(`pr-${pull.number}`, sha);
         const diffFile = await git.writeDiff(dir, pull.base.sha, sha);
         log(`scanner: PR #${pull.number}, Tirion is reviewing ${sha.slice(0, 12)}`);
-        review = await tirionReview(buildReviewPrompt(pull, diffFile, { known, others, flaky: knownFlakyTests(store) }), REVIEW_SCHEMA, dir, `review of PR #${pull.number}`);
+        review = await tirionReview(buildReviewPrompt(pull, diffFile, { known, others, flaky: knownFlakyTests(store) }), REVIEW_SCHEMA, dir, `review of PR #${pull.number}`, { kind: "pr_review", prNumber: pull.number });
         store.saveReview(pull.number, sha, review);
       } finally {
         if (dir !== undefined) await git.removeWorktree(dir);
