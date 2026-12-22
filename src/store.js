@@ -109,7 +109,21 @@ CREATE TABLE IF NOT EXISTS scan_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-`; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since, check_<step>, night:<night>, open_night and lessons_given:<finding>:<attempt>, each as JSON.
+CREATE TABLE IF NOT EXISTS tirion_runs ( -- every Tirion run, with what Tirion said it cost; NULL when it didn't say
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('fix', 'code_review', 'pr_review')),
+  finding_id TEXT, -- a fix's finding
+  attempt INTEGER, -- and its attempt
+  pr_number INTEGER, -- a pull request review's pull request
+  started_at TEXT NOT NULL,
+  ended_at TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('finished', 'failed')),
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  cost_usd REAL
+);
+`; // scan_state holds port_baseline, last_run, scan_draft, schedule, pr_reports_since, check_<step>, night:<night>, open_night, latest_night and lessons_given:<finding>:<attempt>, each as JSON.
 
 /** JSON with sorted keys, so equal content always hashes the same. */
 function canonical(value) {
@@ -139,6 +153,24 @@ export class FindingsStore {
     this.#db.exec(SCHEMA);
     this.#upgradeFindings();
     this.#upgradeTransitions();
+    // Stores from before pull request descriptions were compared lack it. tirion_runs is created above if missing.
+    const branchColumns = this.#db.prepare("SELECT name FROM pragma_table_info('fix_branches')").all().map(({ name }) => name);
+    if (!branchColumns.includes("body_hash")) this.#db.exec("ALTER TABLE fix_branches ADD COLUMN body_hash TEXT");
+  }
+
+  /** Stores one Tirion run. Unknown usage is null, never a guess. */
+  saveTirionRun({ kind, findingId, attempt, prNumber, startedAt, endedAt, outcome, model, inputTokens, outputTokens, costUsd }) {
+    this.#db
+      .prepare(
+        `INSERT INTO tirion_runs (kind, finding_id, attempt, pr_number, started_at, ended_at, outcome, model, input_tokens, output_tokens, cost_usd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(kind, findingId ?? null, attempt ?? null, prNumber ?? null, startedAt, endedAt, outcome, model ?? null, inputTokens ?? null, outputTokens ?? null, costUsd ?? null);
+  }
+
+  /** Every stored Tirion run, oldest first. */
+  tirionRuns() {
+    return this.#db.prepare("SELECT * FROM tirion_runs ORDER BY seq").all();
   }
 
   /** Failed fixes used to keep Tirion's raw output as their note. It moves to its own column, for the logs only. */
@@ -411,9 +443,11 @@ export class FindingsStore {
   }
 
   /** Saves a branch's pull request, and how many findings its description lists. */
-  savePullRequest(branch, { number, url, described }) {
+  savePullRequest(branch, { number, url, described, bodyHash }) {
     this.#transaction(() => {
-      this.#db.prepare("UPDATE fix_branches SET pr_number = ?, pr_url = ?, described = ? WHERE branch = ?").run(number, url ?? null, described, branch);
+      this.#db
+        .prepare("UPDATE fix_branches SET pr_number = ?, pr_url = ?, described = ?, body_hash = ? WHERE branch = ?")
+        .run(number, url ?? null, described, bodyHash ?? null, branch);
       this.#db.prepare("UPDATE findings SET pr_number = ? WHERE branch = ?").run(number, branch);
     });
     return this.fixBranch(branch);

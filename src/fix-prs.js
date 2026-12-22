@@ -1,5 +1,6 @@
 import { count, line } from "./markdown.js";
 import { pathOf } from "./problems.js";
+import { fixCostText } from "./cost.js";
 import { proofText } from "./proof.js";
 
 // The crew opens one fix pull request per place it checks: one for each pull request with bugs, which merges into
@@ -23,7 +24,7 @@ export function isCrewPull(pull, repository, store) {
 export const sourceName = (source) => `PR #${source.number} by ${source.author}`;
 
 /** Title and description of a fix PR. They name no vulnerability, because the repository may be public. */
-export function describeFixPull({ source, base, members, needsReview, gate }) {
+export function describeFixPull({ source, base, members, needsReview, gate, costs = new Map() }) {
   const problems = count(members.length, "problem");
   const place = ({ detail }) => detail.file ?? (detail.component && pathOf(detail.component));
   const about =
@@ -38,8 +39,8 @@ export function describeFixPull({ source, base, members, needsReview, gate }) {
       "## Fixed here",
       members
         .map((finding) => {
-          const proof = proofText(finding.proof, finding, gate);
-          return `- \`${finding.id}\`${place(finding) ? ` in \`${place(finding)}\`` : ""}${proof ? `: ${proof}` : ""}`;
+          const notes = [proofText(finding.proof, finding, gate), fixCostText(costs.get(finding.id))].filter(Boolean);
+          return `- \`${finding.id}\`${place(finding) ? ` in \`${place(finding)}\`` : ""}${notes.length > 0 ? `: ${notes.join("; ")}` : ""}`;
         })
         .join("\n"),
       needsReview

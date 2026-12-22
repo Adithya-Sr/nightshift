@@ -46,6 +46,13 @@ export function loadConfig(env = process.env) {
   if (!Number.isFinite(restartDelay) || restartDelay < 0) throw new Error("RESTART_DELAY_SECONDS must be 0 or more");
   const maxRestarts = Number(text("MAX_RESTARTS_PER_NIGHT", "20"));
   if (!Number.isInteger(maxRestarts) || maxRestarts < 0) throw new Error("MAX_RESTARTS_PER_NIGHT must be a whole number");
+  const atLeastZero = (name, fallback) => {
+    const value = Number(text(name, String(fallback)));
+    if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be 0 or more`);
+    return value;
+  };
+  const currency = text("CURRENCY", "USD").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error("CURRENCY must be a three-letter code such as USD or EUR");
   const proofTests = text("PROOF_TESTS", "TRUE").toUpperCase();
   if (!["TRUE", "FALSE"].includes(proofTests)) throw new Error("PROOF_TESTS must be TRUE or FALSE");
   const riskSeverity = text("RISK_SEVERITY", "CRITICAL").toUpperCase();
@@ -67,6 +74,7 @@ export function loadConfig(env = process.env) {
     scanIntervalMs: positive("SCAN_INTERVAL_MINUTES", 60) * 60_000,
     guardrails: guardrails === "TRUE",
     proofTests: proofTests === "TRUE",
+    value: { hoursPerFix: atLeastZero("HOURS_SAVED_PER_FIX", 1.5), hourlyCost: atLeastZero("ENGINEER_HOURLY_COST", 60), currency },
     restartDelayMs: restartDelay * 1000,
     maxRestarts,
     reviewRuns,

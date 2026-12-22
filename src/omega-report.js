@@ -197,7 +197,7 @@ function agentSection(run, index, timeOf) {
  * from Omega's memory and the findings store. So do `gaps`,
  * when the crew wasn't at work: Omega only knows when it resumed a run, not when that run was cut off.
  */
-export function renderOmegaReport({ night, runs, events, running, at, gaps, outcome, places, baseBranch, sections, learned = { recorded: [], used: [] }, tasks, summaryPath }) {
+export function renderOmegaReport({ night, runs, events, running, at, gaps, outcome, places, baseBranch, sections, learned = { recorded: [], used: [] }, cost = [], tasks, summaryPath }) {
   const [first] = runs;
   const last = runs.at(-1);
   const byHand = first.metadata.durableTaskScheduleCadence === "manual";
@@ -246,6 +246,7 @@ export function renderOmegaReport({ night, runs, events, running, at, gaps, outc
     table(["Time", "This night, in UTC"], timeRows({ runs, gaps, active, missed, timeOf })),
     ...sections,
     ...learnedSection(learned),
+    ...cost,
     ...(places.length > 0 ? ["## Pull requests", placesTable(places, baseBranch)] : []),
     "## How the night unfolded",
     diagram(runs, !running && !failed, timeOf),

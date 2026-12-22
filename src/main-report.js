@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { costSection, costValue } from "./cost.js";
 import { originOf } from "./fix-prs.js";
 import { replaceFile } from "./log.js";
 import { prose, renderMainReport } from "./markdown.js";
@@ -31,9 +32,16 @@ export function writeMainReport({ config, store }) {
     at: new Date().toISOString(),
     checks: readChecks(store),
     open: open.filter(inBase),
-    closed: closed.filter(inBase)
+    closed: closed.filter(inBase),
+    cost: costSection(costValue({ store, value: config.value, since: latestNightStart(store) }), config.value, "Latest night")
   });
   replaceFile(join(config.reportsDir, "main.md"), report);
+}
+
+/** When the latest night started, if one has run. */
+function latestNightStart(store) {
+  const night = store.getScanState("latest_night");
+  return night ? store.getScanState(`night:${night}`)?.startedAt : undefined;
 }
 
 /** How far each check of the base branch got, as { name, complete, skipped, note }. */

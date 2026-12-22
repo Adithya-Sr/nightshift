@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { fixCosts } from "../cost.js";
 import { checkedPlaces, describeFixPull, describeFixes } from "../fix-prs.js";
 import { count } from "../markdown.js";
 import { crewAgent } from "../omega.js";
@@ -39,19 +41,22 @@ export function createGatekeeper({ config, store, sonar, github, log, logError =
       base: row.base ?? config.baseBranch,
       members,
       needsReview: members.some(needsReview),
-      gate
+      gate,
+      costs: fixCosts(store, members.map(({ id }) => id))
     });
 
+  /** Finds or opens the branch's PR, and rewrites its description when what it says has changed, such as a cost. */
   const ensurePullRequest = async (row, members) => {
-    if (row.pr_number !== null && row.described === members.length) return row;
     const base = row.base ?? config.baseBranch;
     const text = describe(row, members);
+    const bodyHash = createHash("sha256").update(`${text.title}\n${text.body}`).digest("hex");
+    if (row.pr_number !== null && row.described === members.length && row.body_hash === bodyHash) return row;
     const known = row.pr_number === null ? await github.findPullRequest(row.branch, base, row.head_sha) : { number: row.pr_number, html_url: row.pr_url };
     if (known !== undefined) await github.updatePullRequest(known.number, text);
     // A crash right after opening it is safe: the next poll finds it.
     const pull = known ?? (await github.createPullRequest({ branch: row.branch, base, ...text }));
     if (known === undefined) log(`gatekeeper: opened PR #${pull.number}, ${text.title}`);
-    return store.savePullRequest(row.branch, { number: pull.number, url: pull.html_url, described: members.length });
+    return store.savePullRequest(row.branch, { number: pull.number, url: pull.html_url, described: members.length, bodyHash });
   };
 
   /** Sends one finding back to correct the branch: one in a file the gate complains about, else the latest. */

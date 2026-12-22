@@ -155,7 +155,7 @@ export function createFixer({ config, store, git, github, tirion, log, logError 
       given.save(finding, recalled);
       if (recalled.length > 0) log(`fixer: ${finding.id} gets ${recalled.length} lesson(s) from earlier attempts`);
       const prompt = buildPrompt(finding, isCorrection(finding) ? failure : null, knownFlakyTests(store), recalled, { proof: Boolean(planFor(finding)?.run) });
-      const outcome = await tirion(prompt, dir, `${finding.id} attempt ${finding.attempt}`).catch(asFixFailure);
+      const outcome = await tirion(prompt, dir, `${finding.id} attempt ${finding.attempt}`, { kind: "fix", findingId: finding.id, attempt: finding.attempt }).catch(asFixFailure);
       // The message names no vulnerability, because the branch may be public before the fix is merged.
       const message = `Fix ${finding.id}\n\nNightshift-Attempt: ${finding.attempt}`;
       const verify = () => checkTests(finding, dir, baseSha, outcome, base ?? config.baseBranch);

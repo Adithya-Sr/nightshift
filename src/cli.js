@@ -21,6 +21,7 @@ import { requeueFindings } from "./requeue.js";
 import { SonarClient } from "./sonar.js";
 import { FindingsStore, acquireCrewLock } from "./store.js";
 import { createSupervisor, openNightIn, restartFromEnv } from "./supervisor.js";
+import { recordingTirion } from "./usage.js";
 import { runTirion, runTirionReview } from "./tirion.js";
 
 const CREW = ["scanner", "fixer", "gatekeeper"];
@@ -191,8 +192,11 @@ async function main([command, ...args]) {
     sonar: new SonarClient(config.sonar),
     github: new GitHubClient(config.github),
     git: new GitRepo(config),
-    tirion: (prompt, cwd) => runTirion(config.tirion, prompt, cwd),
-    tirionReview: (prompt, schema, cwd) => runTirionReview(config.tirion, prompt, schema, cwd),
+    // Every run is stored with its cost, also those of one-off commands such as `npm run fixer`.
+    ...recordingTirion(
+      { store, log: consoleLog },
+      { tirion: (prompt, cwd) => runTirion(config.tirion, prompt, cwd), tirionReview: (prompt, schema, cwd) => runTirionReview(config.tirion, prompt, schema, cwd) }
+    ),
     log: consoleLog
   });
   updateReport();

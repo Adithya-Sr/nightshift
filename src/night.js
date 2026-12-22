@@ -14,6 +14,7 @@ import { NightLog } from "./night-log.js";
 import { reportFolder } from "./omega-report.js";
 import { NO_LESSONS, tracedLessons } from "./lessons.js";
 import { createShift } from "./shift.js";
+import { recordingTirion } from "./usage.js";
 import { NO_TRACE, createRuntime, remainingErrors } from "./omega.js";
 
 const DAY_MS = 86_400_000;
@@ -116,6 +117,8 @@ async function nightlySchedule({ config, store, runStore }, now, start) {
  */
 export function createNight(crewCtx, { now = () => new Date(), watch = false, sleep, every, restart } = {}) {
   const nightLog = new NightLog({ ...crewCtx, now, every });
+  // Every Tirion run is stored with its cost, unless the caller does that already.
+  const recorded = recordingTirion({ store: crewCtx.store, now, log: crewCtx.log }, crewCtx);
   const ctx = {
     ...crewCtx,
     now,
@@ -126,8 +129,8 @@ export function createNight(crewCtx, { now = () => new Date(), watch = false, sl
     onAttemptRepeated: (id) => nightLog.attemptRepeated(id),
     // Every recall and new lesson becomes an Omega trace event of the run that made it.
     lessons: tracedLessons(crewCtx.lessons ?? NO_LESSONS, (kind, data) => nightLog.traceMemory(kind, data)),
-    tirion: (prompt, cwd, label) => nightLog.timeTirion(label, () => crewCtx.tirion(prompt, cwd)),
-    tirionReview: (prompt, schema, cwd, label) => nightLog.timeTirion(label, () => crewCtx.tirionReview(prompt, schema, cwd))
+    tirion: (prompt, cwd, label, subject) => nightLog.timeTirion(label, () => recorded.tirion(prompt, cwd, label, subject)),
+    tirionReview: (prompt, schema, cwd, label, subject) => nightLog.timeTirion(label, () => recorded.tirionReview(prompt, schema, cwd, label, subject))
   };
   const scanner = createScanner(ctx);
   const controller = new NightController({

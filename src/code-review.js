@@ -91,7 +91,7 @@ export async function reviewCodebase({ config, store, git, tirionReview, log }) 
         reportedByOtherTools: fromSonar.map(({ detail }) => ({ file: pathOf(detail.component), line: detail.line, message: detail.message }))
       };
       writeFileSync(join(dir, listFile), JSON.stringify(list, null, 2), { flag: "wx" });
-      answer = await tirionReview(buildCodeReviewPrompt(listFile, knownFlakyTests(store)), CODE_REVIEW_SCHEMA, dir, `review of ${batch.length} file(s) of ${config.baseBranch}`);
+      answer = await tirionReview(buildCodeReviewPrompt(listFile, knownFlakyTests(store)), CODE_REVIEW_SCHEMA, dir, `review of ${batch.length} file(s) of ${config.baseBranch}`, { kind: "code_review" });
     } finally {
       if (dir !== undefined) await git.removeWorktree(dir);
     }

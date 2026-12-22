@@ -1,5 +1,6 @@
 import { exitReason, isTestCheck, rawOutput, timedOutReason, unfinishedCheck } from "./failure.js";
 import { run } from "./proc.js";
+import { RAW_OUTPUT } from "./usage.js";
 
 /** A run that failed. The message is a short reason, and `output` is everything Tirion printed. */
 export class TirionError extends Error {
@@ -78,11 +79,18 @@ export const wasEditRefused = (stderr) => /^tool: .*, denied: .*capability=edit\
  */
 export async function runTirionReview(config, prompt, schema, cwd) {
   const result = await execute(config, reviewArgs(config, prompt), cwd);
-  if (result.code !== 0) {
-    const output = rawOutput(result);
-    throw new TirionError(exitReason(result.code, output), output);
+  const output = rawOutput(result);
+  if (result.code !== 0) throw new TirionError(exitReason(result.code, output), output);
+  let answer;
+  try {
+    answer = parseAnswer(JSON.parse(result.stdout).final_text ?? "", schema);
+  } catch (error) {
+    // The run cost something even if its answer can't be used.
+    throw new TirionError(error.message, output);
   }
-  return parseAnswer(JSON.parse(result.stdout).final_text ?? "", schema);
+  // For its cost, see usage.js. A symbol isn't saved with the review.
+  answer[RAW_OUTPUT] = output;
+  return answer;
 }
 
 /** Reads the JSON object in an answer, whether or not there is text or a code fence around it. */

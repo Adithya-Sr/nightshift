@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join, relative } from "node:path";
+import { costSection, costValue } from "./cost.js";
 import { checkedPlaces } from "./fix-prs.js";
 import { replaceFile, writeNightFindingLogs } from "./log.js";
 import { collectProblems, readChecks } from "./main-report.js";
@@ -102,6 +103,8 @@ export class NightLog {
     const isNew = this.#store.getScanState(key) === undefined;
     if (isNew) this.#store.setScanState(key, { startedAt: this.#now().toISOString(), afterSeq: this.#store.lastTransitionSeq() });
     this.#store.setScanState("open_night", night);
+    // For reports/main.md, whose "Cost and value" covers the latest night.
+    this.#store.setScanState("latest_night", night);
     this.#night = night;
     this.#run = run;
     this.#events.open(night);
@@ -179,6 +182,7 @@ export class NightLog {
         baseBranch,
         sections: morningSections({ store: this.#store, transitions, ...problems }),
         learned,
+        cost: costSection(costValue({ store: this.#store, value: this.#config.value, since: startedAt }), this.#config.value),
         outcome: {
           found: reached(transitions, "new"),
           merged: reached(transitions, "done"),
