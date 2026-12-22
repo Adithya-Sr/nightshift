@@ -23,7 +23,7 @@ In a [5 h 20 min run on a demo app](#evidence) it found 38 problems, merged 16 f
 You need:
 
 - Node 22.18 or later, and git with a `user.name` and `user.email`
-- The Tirion CLI, signed in to a model provider
+- The Tirion CLI, signed in to a model provider (We used Claude Opus 5.5)
 - A local checkout of the GitHub repository to look after, where `git push` works without a password prompt
 - A SonarQube Cloud project for that repository that analyses its pull requests, for example from a GitHub Actions workflow with `SONAR_TOKEN`
 
