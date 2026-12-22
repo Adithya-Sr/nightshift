@@ -1,0 +1,28 @@
+2026-12-22T07:54:42.517Z code-bug-666190788ffd new attempt=0 | detected
+2026-12-22T11:05:24.843Z code-bug-666190788ffd new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T11:07:25.375Z code-bug-666190788ffd in_progress -> failed attempt=1 | check failed: npx tsc --noEmit
+    tirion: session sess_c86d307b922147c6
+    tool: read_slice, backend/src/routes/restaurants.ts
+    tool: glob, backend/test/*
+    tool: read_slice, backend/package.json
+    tool: read_slice, backend/test/share-redirect.test.ts
+    tool: read_slice, backend/test/helpers.ts
+    tool: grep, ^\s+(run|all|get|exec)\b|^\s+(run|all|get|exec)&lt;
+    tool: write_file, backend/test/snippet-xss.test.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/snippet-xss.test.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/snippet-xss.test.ts, failed: exit 1
+    tool: apply_patch, backend/src/routes/restaurants.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/snippet-xss.test.ts; npx tsc --noEmit
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/snippet-xss.test.ts; npx tsc --noEmit, failed: exit 2
+    tool: shell, node --import tsx --test --test-timeout=60000 test/snippet-xss.test.ts
+    tool: shell, npx tsc --noEmit
+    tool: shell, npx tsc --noEmit, failed: exit 2
+    tool: shell, git status --short
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: incomplete after 1m 43s, 13 tool calls, 2 failed, 6 files, claude-opus-5-5, 322,528 input and 3,528 output tokens, $0.29, session sess_c86d307b922147c6
+    warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `shell: npx tsc --noEmit` still fails, continue it in the session with `tirion --resume sess_c86d307b922147c6`
+    The XSS fix is done. The new `nightshift:` test fails without the fix and passes with it. The `npx tsc --noEmit` failure has nothing to do with this change, so I left it alone.
+
+    - **What I changed:** `backend/src/routes/restaurants.ts` now HTML-escapes the search term and each restaurant name in the snippet response. I added `backend/test/snippet-xss.test.ts` to cover both.
+    - **Regression test:** run on its own, it passes (1 test, 0 failures). Before the fix it failed because the `<img onerror=…>` payload came back unescaped.
+    - **Typecheck:** it fails with one error, at line 18 of `backend/test/address-validation.test.ts`. A value that may be `undefined` is passed to `spawnSync`, which expects a `string`. `git status` shows this branch only changes `restaurants.ts` and the new test file, so that file is as it was in HEAD and the error was there before this change. It's a separate issue for whoever owns that test.

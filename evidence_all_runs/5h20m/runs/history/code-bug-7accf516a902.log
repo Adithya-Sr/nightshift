@@ -1,0 +1,47 @@
+2026-12-22T07:54:42.517Z code-bug-7accf516a902 new attempt=0 | detected
+2026-12-22T11:07:25.381Z code-bug-7accf516a902 new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T11:09:15.827Z code-bug-7accf516a902 in_progress -> failed attempt=1 | check failed: npx tsc --noEmit | used lessons: mem_001a404e-a659-4584-8f24-d3534900a4b2
+    tirion: session sess_129847d7d8d98cb4
+    tool: read_slice
+    tool: grep, SAVE10|maxDiscount|minSubtotal
+    tool: grep, Masala Dosa|Ghee Roast
+    tool: write_file, backend/test/pricing-percent-coupon.test.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/pricing-percent-coupon.test.ts 2>&1 | Select-Object -Last 25
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/pricing-percent-coupon.test.ts 2>&1 | Select-Object -Last 25, failed: exit 1
+    tool: apply_patch, backend/src/services/pricing.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/pricing-percent-coupon.test.ts test/pricing.test.ts 2>&1 | Select-Object -Last 10; npx tsc --noEmit; "tsc exit $LASTEXITCODE"
+    tool: shell, git status --short
+    tool: shell, node --import tsx --test --test-timeout=60000 test/pricing-percent-coupon.test.ts test/pricing.test.ts
+    tool: shell, npx tsc --noEmit
+    tool: shell, npx tsc --noEmit, failed: exit 2
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: incomplete after 1m 34s, 10 tool calls, 2 failed, 5 files, claude-opus-5-5, 264,903 input and 3,827 output tokens, $0.25, session sess_129847d7d8d98cb4
+    warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `shell: npx tsc --noEmit` still fails, continue it in the session with `tirion --resume sess_129847d7d8d98cb4`
+    I fixed the bug. On a ₹215.00 cart, SAVE10 took off 2200 paise when 10% is 2150. I used ₹215 rather than the finding's ₹155 because those are the two seeded dosa prices (₹95 + ₹120), one of each.
+
+    **Cause:** `percentOf` in `backend/src/services/pricing.ts` rounded the discount to a whole rupee. The fix is one line:
+    ```ts
+    const percentOf = (paise: number, percent: number) => Math.round((paise * percent) / 100);
+    ```
+    The ₹150 SAVE10 cap is unchanged, and tax and total now use the exact discount.
+
+    **Test:** I added `backend/test/pricing-percent-coupon.test.ts`, with the test "nightshift: SAVE10 takes the exact 10% off a cart whose subtotal is not a multiple of ₹10". It uses fixed quantities rather than random ones, so the result is the same every run.
+    - **Before the fix:** it failed with `2200 !== 2150`.
+    - **After the fix:** it passes, and so does the existing test in `pricing.test.ts` that was listed as flaky. That test failed whenever its random cart wasn't a multiple of ₹10, which was this bug.
+
+    **Type check:** `npx tsc --noEmit` still fails, but the only error is in `test/address-validation.test.ts` (line 18, `string | undefined` passed to `spawnSync`). I didn't touch that file, and I left it alone because it isn't part of this fix.
+
+    I re-ran both checks on their own.
+
+    - **Tests:** both pricing tests pass (exit 0), the new `nightshift:` test and the existing "a percentage coupon takes the exact share off any cart".
+    - **Type check:** `npx tsc --noEmit` fails (exit 2). The only error is in `test/address-validation.test.ts` line 18, where a `string | undefined` is passed to `spawnSync`. I haven't changed that file (`git status` shows only `pricing.ts` and the new test as changed), and the error has nothing to do with the pricing fix.
+
+    That failing type check will block any gate that runs `tsc --noEmit`, which is how an earlier fix of this kind was rejected. Fixing it means editing an unrelated test file, so I've left it out of this change.
+
+    The coupon fix is done, but `npx tsc --noEmit` in `backend/` still fails. The failure comes from a test file I didn't touch, so I left it alone.
+
+    **The fix:** `percentOf` in `backend/src/services/pricing.ts` now computes `Math.round((paise * percent) / 100)` instead of rounding the discount to a whole rupee. The new test `backend/test/pricing-percent-coupon.test.ts` uses a ₹215.00 cart with SAVE10. Before the fix it failed with `2200 !== 2150`; after it, it passes. The existing test that was listed as flaky, "a percentage coupon takes the exact share off any cart", also passes now.
+
+    **What fails and why:** the only error is at `test/address-validation.test.ts(18,102)`, `TS2769`. A `string | undefined` value is passed where `spawnSync` needs a `string`. That file isn't among my changes (`git status` shows only `pricing.ts` and the new test), and the error has nothing to do with the pricing code.
+
+    **What you need to do:** fix `test/address-validation.test.ts` separately, or the type check will keep failing on every change, this one included. That's what caused the earlier rejected fix noted in the lessons.

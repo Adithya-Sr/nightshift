@@ -1,0 +1,5 @@
+2026-12-19T17:32:37.125Z code-bug-b5d9d6799191 new attempt=0 | detected
+2026-12-19T17:56:28.995Z code-bug-b5d9d6799191 new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong; docker-compose.yml matches the sensitive path "docker"
+2026-12-20T15:30:58.688Z code-bug-b5d9d6799191 needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T23:24:27.766Z code-bug-b5d9d6799191 retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T23:25:35.468Z code-bug-b5d9d6799191 in_progress -> pending_gate attempt=1 | fix committed and pushed (fb0620cf3d80)

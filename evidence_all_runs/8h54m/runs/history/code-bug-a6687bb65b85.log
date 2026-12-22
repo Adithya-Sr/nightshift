@@ -1,0 +1,28 @@
+2026-12-19T17:32:37.125Z code-bug-a6687bb65b85 new attempt=0 | detected
+2026-12-19T17:56:28.991Z code-bug-a6687bb65b85 new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong
+2026-12-20T15:30:58.684Z code-bug-a6687bb65b85 needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T23:08:53.317Z code-bug-a6687bb65b85 retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T23:24:27.757Z code-bug-a6687bb65b85 in_progress -> failed attempt=1 | check failed: npm run typecheck
+    Tirion exited with code 1: tirion: session sess_709419a50f827eb0
+    tool: grep, dangerouslySetInnerHTML
+    tool: glob, frontend/**/*.test.*
+    tool: apply_patch, frontend/src/app/restaurants/[id]/page.tsx
+    tool: read_slice, frontend/package.json
+    tool: shell, npm run typecheck
+    tool: shell, npm run typecheck, failed: exit 1
+    tool: read_slice, package.json
+    tool: shell, npm install --no-package-lock --no-audit --no-fund; if ($LASTEXITCODE -eq 0) { npm run typecheck }
+    tool: task_output, 6
+    tool: task_output, 6
+    tool: task_stop, 6
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: incomplete after 15m 14s, 10 tool calls, 2 incomplete, 3 files, claude-opus-5-5, 237,610 input and 2,775 output tokens, $0.20, session sess_709419a50f827eb0
+    warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `shell: npm run typecheck` still fails, continue it in the session with `tirion --resume sess_709419a50f827eb0`
+2026-12-21T10:42:24.204Z code-bug-a6687bb65b85 failed -> retry attempt=1 | guardrails are off: released without a person
+2026-12-21T12:10:54.864Z code-bug-a6687bb65b85 retry -> in_progress attempt=2 | triage: high risk, but guardrails are off
+2026-12-21T12:11:26.445Z code-bug-a6687bb65b85 in_progress -> failed attempt=2 | Tirion stopped: quota exhausted; resets in 2h 28m (2026-12-21 15:40)
+    Tirion exited with code 1: tirion: session sess_ad7e2292897438f6
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: failed after 8s, no tool calls, claude-opus-5-5, session sess_ad7e2292897438f6
+    error: quota exhausted; resets in 2h 28m (2026-12-21 15:40)
+      next: your allowance with the provider is used up until it resets in 2h 28m: continue it in the session with `tirion --resume sess_ad7e2292897438f6` once it does, or now on another provider's model with `tirion --resume sess_ad7e2292897438f6 --build-provider-profile <profile> --build-base-model <id>`

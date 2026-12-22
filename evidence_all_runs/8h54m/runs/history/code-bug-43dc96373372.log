@@ -1,0 +1,5 @@
+2026-12-19T17:31:08.765Z code-bug-43dc96373372 new attempt=0 | detected
+2026-12-19T17:56:28.954Z code-bug-43dc96373372 new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong
+2026-12-20T15:30:58.638Z code-bug-43dc96373372 needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T18:01:40.244Z code-bug-43dc96373372 retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T18:03:32.612Z code-bug-43dc96373372 in_progress -> pending_gate attempt=1 | fix committed and pushed (1d1c863bf97c)

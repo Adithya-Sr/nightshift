@@ -1,0 +1,1583 @@
+[
+  {
+    "id": "durable_run_b5ce59dc-e3a0-4ac5-8126-bd9461a8272d",
+    "agent": {
+      "id": "scanner",
+      "name": "Scanner",
+      "instructions": "Store open SonarQube issues and hotspots, bugs from a code review, flaky tests and network exposure changes as findings, write a bug report for each pull request, then hand the findings over.",
+      "model": "step-planner",
+      "tools": [
+        "start_scan",
+        "pull_sonar_issues",
+        "pull_sonar_hotspots",
+        "detect_flaky_tests",
+        "scan_ports",
+        "review_codebase",
+        "report_pull_requests",
+        "release_held_findings",
+        "save_baseline"
+      ],
+      "handoffs": [
+        "fixer",
+        "gatekeeper"
+      ],
+      "memory": {
+        "enabled": false,
+        "scopes": []
+      },
+      "sandbox": {
+        "mode": "none"
+      }
+    },
+    "input": {
+      "input": "Start night-20261220T152957Z.",
+      "metadata": {
+        "night": "night-20261220T152957Z",
+        "scheduleBindingProtocol": "omega-durable-task-schedule-run-binding/v0",
+        "durableTaskScheduleRunKey": "by-hand::night::night-20261220T152957Z",
+        "durableTaskSchedulePlanId": "dtsp-6b88eb1df55c3305",
+        "durableTaskSchedulePlanFingerprint": "6b88eb1df55c3305b2c53f0ede7150b75094f877b53cf8cddcf9a8130fcfe1dd",
+        "durableTaskScheduleId": "by-hand",
+        "durableTaskId": "night",
+        "durableTaskEpochId": "night-20261220T152957Z",
+        "durableTaskScheduleCadence": "manual",
+        "durableTaskScheduleDueReason": "forced",
+        "durableTaskScheduleDueState": {
+          "due": true,
+          "reason": "forced",
+          "now": "2026-12-20T15:29:57.061Z"
+        },
+        "durableTaskExpectedStepIds": [],
+        "durableTaskScheduleAttempt": 1
+      }
+    },
+    "status": "succeeded",
+    "sessionId": "session_4ec736e1-7d22-4afe-a8af-763c59f06136",
+    "traceId": "trace_46f3bd31-7437-4c15-b8be-34a730e85f3d",
+    "createdAt": "2026-12-20T15:29:57.069Z",
+    "updatedAt": "2026-12-20T15:30:59.115Z",
+    "checkpoints": [
+      {
+        "id": "checkpoint_8247fe1d-66bc-4036-b91a-9f0910cd1251",
+        "createdAt": "2026-12-20T15:30:58.772Z",
+        "status": "running",
+        "reason": "Agent turn committed.",
+        "metadata": {
+          "omegaDurableClaim": "claim_b6d88e73-4ae8-4c07-b067-4615fb80128d",
+          "omegaDurableConversation": "durable_run_b5ce59dc-e3a0-4ac5-8126-bd9461a8272d",
+          "omegaDurableTurn": {
+            "index": 8,
+            "messages": [
+              {
+                "role": "user",
+                "content": "Start night-20261220T152957Z."
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-start_scan",
+                    "name": "start_scan",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780597244
+                }
+              },
+              {
+                "role": "tool",
+                "name": "start_scan",
+                "toolCallId": "call-start_scan",
+                "content": "{\"summary\":\"Ready for a new scan.\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-pull_sonar_issues",
+                    "name": "pull_sonar_issues",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780597309
+                }
+              },
+              {
+                "role": "tool",
+                "name": "pull_sonar_issues",
+                "toolCallId": "call-pull_sonar_issues",
+                "content": "{\"summary\":\"19 open, of the types VULNERABILITY,BUG,CODE_SMELL. Line numbers are from Sonar's latest analysis.\",\"skipped\":false}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-pull_sonar_hotspots",
+                    "name": "pull_sonar_hotspots",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780601293
+                }
+              },
+              {
+                "role": "tool",
+                "name": "pull_sonar_hotspots",
+                "toolCallId": "call-pull_sonar_hotspots",
+                "content": "{\"summary\":\"0 waiting for a review.\",\"skipped\":false}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-detect_flaky_tests",
+                    "name": "detect_flaky_tests",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780601463
+                }
+              },
+              {
+                "role": "tool",
+                "name": "detect_flaky_tests",
+                "toolCallId": "call-detect_flaky_tests",
+                "content": "{\"summary\":\"ran the tests 5 times and saw 2 with mixed results. One that rarely fails can be missed.\",\"skipped\":false}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-scan_ports",
+                    "name": "scan_ports",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780651513
+                }
+              },
+              {
+                "role": "tool",
+                "name": "scan_ports",
+                "toolCallId": "call-scan_ports",
+                "content": "{\"summary\":\"skipped, because SCAN_TARGET_HOST isn't set.\",\"skipped\":true}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-review_codebase",
+                    "name": "review_codebase",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780651576
+                }
+              },
+              {
+                "role": "tool",
+                "name": "review_codebase",
+                "toolCallId": "call-review_codebase",
+                "content": "{\"summary\":\"has reviewed 60 of 60 source files. Its findings come from an AI, so confirm them before acting.\",\"skipped\":false}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-report_pull_requests",
+                    "name": "report_pull_requests",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780652508
+                }
+              },
+              {
+                "role": "tool",
+                "name": "report_pull_requests",
+                "toolCallId": "call-report_pull_requests",
+                "content": "{\"summary\":\"finished.\",\"skipped\":false}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-release_held_findings",
+                    "name": "release_held_findings",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780658501
+                }
+              },
+              {
+                "role": "tool",
+                "name": "release_held_findings",
+                "toolCallId": "call-release_held_findings",
+                "content": "{\"summary\":\"Guardrails are off. Released 38 held findings.\"}"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-save_baseline",
+                    "name": "save_baseline",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797780597149,
+                  "omegaMemoryResponseProducedAtMs": 1797780658734
+                }
+              },
+              {
+                "role": "tool",
+                "name": "save_baseline",
+                "toolCallId": "call-save_baseline",
+                "content": "{\"errors\":[],\"handoff\":{\"agent\":\"fixer\",\"reason\":\"38 findings to fix\",\"payload\":{\"findings\":38}}}"
+              }
+            ],
+            "receiptCarry": {
+              "protocol": "omega-society-receipt-carry/v0",
+              "messages": [],
+              "droppedReceiptBearing": false,
+              "unclassifiedMessages": 0
+            },
+            "toolResults": [
+              {
+                "id": "call-start_scan",
+                "name": "start_scan",
+                "ok": true,
+                "content": {
+                  "summary": "Ready for a new scan."
+                },
+                "metadata": {
+                  "durationMs": 1
+                }
+              },
+              {
+                "id": "call-pull_sonar_issues",
+                "name": "pull_sonar_issues",
+                "ok": true,
+                "content": {
+                  "summary": "19 open, of the types VULNERABILITY,BUG,CODE_SMELL. Line numbers are from Sonar's latest analysis.",
+                  "skipped": false
+                },
+                "metadata": {
+                  "durationMs": 3933
+                }
+              },
+              {
+                "id": "call-pull_sonar_hotspots",
+                "name": "pull_sonar_hotspots",
+                "ok": true,
+                "content": {
+                  "summary": "0 waiting for a review.",
+                  "skipped": false
+                },
+                "metadata": {
+                  "durationMs": 114
+                }
+              },
+              {
+                "id": "call-detect_flaky_tests",
+                "name": "detect_flaky_tests",
+                "ok": true,
+                "content": {
+                  "summary": "ran the tests 5 times and saw 2 with mixed results. One that rarely fails can be missed.",
+                  "skipped": false
+                },
+                "metadata": {
+                  "durationMs": 50000
+                }
+              },
+              {
+                "id": "call-scan_ports",
+                "name": "scan_ports",
+                "ok": true,
+                "content": {
+                  "summary": "skipped, because SCAN_TARGET_HOST isn't set.",
+                  "skipped": true
+                },
+                "metadata": {
+                  "durationMs": 1
+                }
+              },
+              {
+                "id": "call-review_codebase",
+                "name": "review_codebase",
+                "ok": true,
+                "content": {
+                  "summary": "has reviewed 60 of 60 source files. Its findings come from an AI, so confirm them before acting.",
+                  "skipped": false
+                },
+                "metadata": {
+                  "durationMs": 879
+                }
+              },
+              {
+                "id": "call-report_pull_requests",
+                "name": "report_pull_requests",
+                "ok": true,
+                "content": {
+                  "summary": "finished.",
+                  "skipped": false
+                },
+                "metadata": {
+                  "durationMs": 5939
+                }
+              },
+              {
+                "id": "call-release_held_findings",
+                "name": "release_held_findings",
+                "ok": true,
+                "content": {
+                  "summary": "Guardrails are off. Released 38 held findings."
+                },
+                "metadata": {
+                  "durationMs": 185
+                }
+              },
+              {
+                "id": "call-save_baseline",
+                "name": "save_baseline",
+                "ok": true,
+                "content": {
+                  "errors": [],
+                  "handoff": {
+                    "agent": "fixer",
+                    "reason": "38 findings to fix",
+                    "payload": {
+                      "findings": 38
+                    }
+                  }
+                },
+                "metadata": {
+                  "durationMs": 3
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "night": "night-20261220T152957Z",
+      "scheduleBindingProtocol": "omega-durable-task-schedule-run-binding/v0",
+      "durableTaskScheduleRunKey": "by-hand::night::night-20261220T152957Z",
+      "durableTaskSchedulePlanId": "dtsp-6b88eb1df55c3305",
+      "durableTaskSchedulePlanFingerprint": "6b88eb1df55c3305b2c53f0ede7150b75094f877b53cf8cddcf9a8130fcfe1dd",
+      "durableTaskScheduleId": "by-hand",
+      "durableTaskId": "night",
+      "durableTaskEpochId": "night-20261220T152957Z",
+      "durableTaskScheduleCadence": "manual",
+      "durableTaskScheduleDueReason": "forced",
+      "durableTaskScheduleDueState": {
+        "due": true,
+        "reason": "forced",
+        "now": "2026-12-20T15:29:57.061Z"
+      },
+      "durableTaskExpectedStepIds": [],
+      "durableTaskScheduleAttempt": 1,
+      "omegaDurableClaim": "claim_b6d88e73-4ae8-4c07-b067-4615fb80128d",
+      "assignedWorkerId": "nightshift",
+      "assignedAt": "2026-12-20T15:29:57.074Z"
+    },
+    "startedAt": "2026-12-20T15:29:57.074Z",
+    "error": "",
+    "endedAt": "2026-12-20T15:30:59.115Z",
+    "output": {
+      "id": "run_c40c1e05-cd8c-427a-9a4f-3abcbd32224a",
+      "agentId": "scanner",
+      "sessionId": "session_4ec736e1-7d22-4afe-a8af-763c59f06136",
+      "content": "",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Store open SonarQube issues and hotspots, bugs from a code review, flaky tests and network exposure changes as findings, write a bug report for each pull request, then hand the findings over."
+        },
+        {
+          "role": "user",
+          "content": "Start night-20261220T152957Z."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-start_scan",
+              "name": "start_scan",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780597244
+          }
+        },
+        {
+          "role": "tool",
+          "name": "start_scan",
+          "toolCallId": "call-start_scan",
+          "content": "{\"summary\":\"Ready for a new scan.\"}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-pull_sonar_issues",
+              "name": "pull_sonar_issues",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780597309
+          }
+        },
+        {
+          "role": "tool",
+          "name": "pull_sonar_issues",
+          "toolCallId": "call-pull_sonar_issues",
+          "content": "{\"summary\":\"19 open, of the types VULNERABILITY,BUG,CODE_SMELL. Line numbers are from Sonar's latest analysis.\",\"skipped\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-pull_sonar_hotspots",
+              "name": "pull_sonar_hotspots",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780601293
+          }
+        },
+        {
+          "role": "tool",
+          "name": "pull_sonar_hotspots",
+          "toolCallId": "call-pull_sonar_hotspots",
+          "content": "{\"summary\":\"0 waiting for a review.\",\"skipped\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-detect_flaky_tests",
+              "name": "detect_flaky_tests",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780601463
+          }
+        },
+        {
+          "role": "tool",
+          "name": "detect_flaky_tests",
+          "toolCallId": "call-detect_flaky_tests",
+          "content": "{\"summary\":\"ran the tests 5 times and saw 2 with mixed results. One that rarely fails can be missed.\",\"skipped\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-scan_ports",
+              "name": "scan_ports",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780651513
+          }
+        },
+        {
+          "role": "tool",
+          "name": "scan_ports",
+          "toolCallId": "call-scan_ports",
+          "content": "{\"summary\":\"skipped, because SCAN_TARGET_HOST isn't set.\",\"skipped\":true}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-review_codebase",
+              "name": "review_codebase",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780651576
+          }
+        },
+        {
+          "role": "tool",
+          "name": "review_codebase",
+          "toolCallId": "call-review_codebase",
+          "content": "{\"summary\":\"has reviewed 60 of 60 source files. Its findings come from an AI, so confirm them before acting.\",\"skipped\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-report_pull_requests",
+              "name": "report_pull_requests",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780652508
+          }
+        },
+        {
+          "role": "tool",
+          "name": "report_pull_requests",
+          "toolCallId": "call-report_pull_requests",
+          "content": "{\"summary\":\"finished.\",\"skipped\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-release_held_findings",
+              "name": "release_held_findings",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780658501
+          }
+        },
+        {
+          "role": "tool",
+          "name": "release_held_findings",
+          "toolCallId": "call-release_held_findings",
+          "content": "{\"summary\":\"Guardrails are off. Released 38 held findings.\"}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-save_baseline",
+              "name": "save_baseline",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780658734
+          }
+        },
+        {
+          "role": "tool",
+          "name": "save_baseline",
+          "toolCallId": "call-save_baseline",
+          "content": "{\"errors\":[],\"handoff\":{\"agent\":\"fixer\",\"reason\":\"38 findings to fix\",\"payload\":{\"findings\":38}}}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-omega_handoff",
+              "name": "omega_handoff",
+              "arguments": {
+                "agent": "fixer",
+                "reason": "38 findings to fix",
+                "payload": {
+                  "findings": 38
+                }
+              }
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797780597149,
+            "omegaMemoryResponseProducedAtMs": 1797780658786
+          }
+        },
+        {
+          "role": "tool",
+          "name": "omega_handoff",
+          "toolCallId": "call-omega_handoff",
+          "content": "{\"ok\":true,\"handoff\":{\"toAgentId\":\"fixer\",\"reason\":\"38 findings to fix\"}}"
+        }
+      ],
+      "toolResults": [
+        {
+          "id": "call-start_scan",
+          "name": "start_scan",
+          "ok": true,
+          "content": {
+            "summary": "Ready for a new scan."
+          },
+          "metadata": {
+            "durationMs": 1
+          }
+        },
+        {
+          "id": "call-pull_sonar_issues",
+          "name": "pull_sonar_issues",
+          "ok": true,
+          "content": {
+            "summary": "19 open, of the types VULNERABILITY,BUG,CODE_SMELL. Line numbers are from Sonar's latest analysis.",
+            "skipped": false
+          },
+          "metadata": {
+            "durationMs": 3933
+          }
+        },
+        {
+          "id": "call-pull_sonar_hotspots",
+          "name": "pull_sonar_hotspots",
+          "ok": true,
+          "content": {
+            "summary": "0 waiting for a review.",
+            "skipped": false
+          },
+          "metadata": {
+            "durationMs": 114
+          }
+        },
+        {
+          "id": "call-detect_flaky_tests",
+          "name": "detect_flaky_tests",
+          "ok": true,
+          "content": {
+            "summary": "ran the tests 5 times and saw 2 with mixed results. One that rarely fails can be missed.",
+            "skipped": false
+          },
+          "metadata": {
+            "durationMs": 50000
+          }
+        },
+        {
+          "id": "call-scan_ports",
+          "name": "scan_ports",
+          "ok": true,
+          "content": {
+            "summary": "skipped, because SCAN_TARGET_HOST isn't set.",
+            "skipped": true
+          },
+          "metadata": {
+            "durationMs": 1
+          }
+        },
+        {
+          "id": "call-review_codebase",
+          "name": "review_codebase",
+          "ok": true,
+          "content": {
+            "summary": "has reviewed 60 of 60 source files. Its findings come from an AI, so confirm them before acting.",
+            "skipped": false
+          },
+          "metadata": {
+            "durationMs": 879
+          }
+        },
+        {
+          "id": "call-report_pull_requests",
+          "name": "report_pull_requests",
+          "ok": true,
+          "content": {
+            "summary": "finished.",
+            "skipped": false
+          },
+          "metadata": {
+            "durationMs": 5939
+          }
+        },
+        {
+          "id": "call-release_held_findings",
+          "name": "release_held_findings",
+          "ok": true,
+          "content": {
+            "summary": "Guardrails are off. Released 38 held findings."
+          },
+          "metadata": {
+            "durationMs": 185
+          }
+        },
+        {
+          "id": "call-save_baseline",
+          "name": "save_baseline",
+          "ok": true,
+          "content": {
+            "errors": [],
+            "handoff": {
+              "agent": "fixer",
+              "reason": "38 findings to fix",
+              "payload": {
+                "findings": 38
+              }
+            }
+          },
+          "metadata": {
+            "durationMs": 3
+          }
+        },
+        {
+          "id": "call-omega_handoff",
+          "name": "omega_handoff",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "handoff": {
+              "toAgentId": "fixer",
+              "reason": "38 findings to fix"
+            }
+          }
+        }
+      ],
+      "learningItems": [
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool start_scan succeeded for arguments linked to call call-start_scan.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "start_scan",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "start_scan"
+          },
+          "id": "learn_af38dd37-03dd-4d4c-b0b8-f9639bf6af1a",
+          "createdAt": "2026-12-20T15:30:59.075Z",
+          "updatedAt": "2026-12-20T15:30:59.075Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool pull_sonar_issues succeeded for arguments linked to call call-pull_sonar_issues.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "pull_sonar_issues",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "pull_sonar_issues"
+          },
+          "id": "learn_01ad0d1c-7df6-4b18-8de3-928e3a8bd51d",
+          "createdAt": "2026-12-20T15:30:59.080Z",
+          "updatedAt": "2026-12-20T15:30:59.080Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool pull_sonar_hotspots succeeded for arguments linked to call call-pull_sonar_hotspots.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "pull_sonar_hotspots",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "pull_sonar_hotspots"
+          },
+          "id": "learn_efb195e0-f9c8-46ea-bfb2-7484b55a878c",
+          "createdAt": "2026-12-20T15:30:59.084Z",
+          "updatedAt": "2026-12-20T15:30:59.084Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool detect_flaky_tests succeeded for arguments linked to call call-detect_flaky_tests.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "detect_flaky_tests",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "detect_flaky_tests"
+          },
+          "id": "learn_f512c4a4-197f-47dc-9b5d-002f3a2ddafd",
+          "createdAt": "2026-12-20T15:30:59.087Z",
+          "updatedAt": "2026-12-20T15:30:59.087Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool scan_ports succeeded for arguments linked to call call-scan_ports.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "scan_ports",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "scan_ports"
+          },
+          "id": "learn_fbbc0caf-1d61-47d1-b48e-3338081c215b",
+          "createdAt": "2026-12-20T15:30:59.089Z",
+          "updatedAt": "2026-12-20T15:30:59.089Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool review_codebase succeeded for arguments linked to call call-review_codebase.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "review_codebase",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "review_codebase"
+          },
+          "id": "learn_46a4272e-3d39-4031-8bda-3d18cf39e4b4",
+          "createdAt": "2026-12-20T15:30:59.091Z",
+          "updatedAt": "2026-12-20T15:30:59.091Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool report_pull_requests succeeded for arguments linked to call call-report_pull_requests.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "report_pull_requests",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "report_pull_requests"
+          },
+          "id": "learn_31b7f063-a79d-4934-87bd-04af839c58f8",
+          "createdAt": "2026-12-20T15:30:59.094Z",
+          "updatedAt": "2026-12-20T15:30:59.094Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool release_held_findings succeeded for arguments linked to call call-release_held_findings.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "release_held_findings",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "release_held_findings"
+          },
+          "id": "learn_4dd9b957-815a-44e7-b7b3-367cc4ac2cc6",
+          "createdAt": "2026-12-20T15:30:59.095Z",
+          "updatedAt": "2026-12-20T15:30:59.095Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool save_baseline succeeded for arguments linked to call call-save_baseline.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "save_baseline",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "save_baseline"
+          },
+          "id": "learn_34ac8b47-c246-4f7e-ae40-4018a25938e6",
+          "createdAt": "2026-12-20T15:30:59.098Z",
+          "updatedAt": "2026-12-20T15:30:59.098Z"
+        },
+        {
+          "agentId": "scanner",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool omega_handoff succeeded for arguments linked to call call-omega_handoff.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "omega_handoff",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "omega_handoff"
+          },
+          "id": "learn_171de4f2-30df-40a2-bd52-44be776199aa",
+          "createdAt": "2026-12-20T15:30:59.101Z",
+          "updatedAt": "2026-12-20T15:30:59.101Z"
+        }
+      ],
+      "memoriesWritten": [],
+      "traceId": "trace_9c44e6c9-e8c8-4b4f-b0b5-098f646db24e",
+      "handoff": {
+        "toAgentId": "fixer",
+        "reason": "38 findings to fix",
+        "payload": {
+          "findings": 38
+        }
+      },
+      "metadata": {
+        "contextPack": {
+          "query": "Start night-20261220T152957Z.",
+          "version": {
+            "id": "ctxv_31cfaa56",
+            "fingerprint": "31cfaa56",
+            "generatedAt": "2026-12-20T15:29:57.201Z",
+            "query": "Start night-20261220T152957Z.",
+            "tokenBudget": "unbounded",
+            "totalEstimatedTokens": 0,
+            "omitted": 0,
+            "refs": []
+          },
+          "generatedAt": "2026-12-20T15:29:57.201Z",
+          "totalEstimatedTokens": 0,
+          "tokenBudget": "unbounded",
+          "omitted": 0,
+          "retrieval": {
+            "entries": 0,
+            "entriesWithSignals": 0,
+            "modes": {}
+          },
+          "blocks": [],
+          "entries": []
+        },
+        "contextVersion": {
+          "id": "ctxrec_998eeae8de31572b6b5b",
+          "contextVersionId": "ctxv_31cfaa56",
+          "fingerprint": "998eeae8de31572b6b5bfff884dcda2c6232d2d236689c8f2e8c893157326f80",
+          "source": "runtime",
+          "capturedAt": "2026-12-20T15:29:57.202Z",
+          "agentId": "scanner",
+          "agentName": "Scanner",
+          "runId": "run_c40c1e05-cd8c-427a-9a4f-3abcbd32224a",
+          "traceId": "trace_9c44e6c9-e8c8-4b4f-b0b5-098f646db24e",
+          "sessionId": "session_4ec736e1-7d22-4afe-a8af-763c59f06136",
+          "totalEstimatedTokens": 0,
+          "tokenBudget": "unbounded",
+          "omitted": 0,
+          "refs": 0,
+          "blocks": 0,
+          "entries": 0,
+          "rendered": false
+        }
+      }
+    },
+    "runtimeRunId": "run_c40c1e05-cd8c-427a-9a4f-3abcbd32224a",
+    "runtimeTraceId": "trace_9c44e6c9-e8c8-4b4f-b0b5-098f646db24e"
+  },
+  {
+    "id": "durable_run_604108f6-a86a-458d-929b-f7c18df57fff",
+    "agent": {
+      "id": "fixer",
+      "name": "Fixer",
+      "instructions": "Have Tirion fix each finding on its own branch, then hand the branches over for gating.",
+      "model": "step-planner",
+      "tools": [
+        "fix_findings"
+      ],
+      "handoffs": [
+        "gatekeeper"
+      ],
+      "memory": {
+        "enabled": false,
+        "scopes": []
+      },
+      "sandbox": {
+        "mode": "none"
+      }
+    },
+    "input": {
+      "input": "38 findings to fix"
+    },
+    "status": "succeeded",
+    "sessionId": "session_3f255f20-25da-45aa-bf47-b883bd91bf4b",
+    "traceId": "trace_762c2a12-631f-4c48-8aab-d235ca9e6910",
+    "createdAt": "2026-12-20T15:30:59.130Z",
+    "updatedAt": "2026-12-20T23:54:11.560Z",
+    "checkpoints": [
+      {
+        "id": "checkpoint_ad5085b9-48b0-44df-8e1b-a63df0e3b709",
+        "createdAt": "2026-12-20T22:33:38.898Z",
+        "status": "queued",
+        "reason": "Recovered stale running job for redispatch.",
+        "metadata": {
+          "recoveredAt": "2026-12-20T22:33:38.897Z",
+          "previousStatus": "running",
+          "recoveredByWorkerId": "nightshift"
+        }
+      },
+      {
+        "id": "checkpoint_b6237194-378c-408d-9684-11cac837d568",
+        "createdAt": "2026-12-20T23:54:11.249Z",
+        "status": "running",
+        "reason": "Agent turn committed.",
+        "metadata": {
+          "omegaDurableClaim": "claim_a8aad4f9-c82f-499c-a929-14dcb13ac4fd",
+          "omegaDurableConversation": "durable_run_604108f6-a86a-458d-929b-f7c18df57fff",
+          "omegaDurableTurn": {
+            "index": 0,
+            "messages": [
+              {
+                "role": "user",
+                "content": "38 findings to fix"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-fix_findings",
+                    "name": "fix_findings",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797806019067,
+                  "omegaMemoryResponseProducedAtMs": 1797806019140
+                }
+              },
+              {
+                "role": "tool",
+                "name": "fix_findings",
+                "toolCallId": "call-fix_findings",
+                "content": "{\"errors\":[],\"handoff\":{\"agent\":\"gatekeeper\",\"reason\":\"22 findings waiting for the quality gate\",\"payload\":{\"findings\":22}}}"
+              }
+            ],
+            "receiptCarry": {
+              "protocol": "omega-society-receipt-carry/v0",
+              "messages": [],
+              "droppedReceiptBearing": false,
+              "unclassifiedMessages": 0
+            },
+            "toolResults": [
+              {
+                "id": "call-fix_findings",
+                "name": "fix_findings",
+                "ok": true,
+                "content": {
+                  "errors": [],
+                  "handoff": {
+                    "agent": "gatekeeper",
+                    "reason": "22 findings waiting for the quality gate",
+                    "payload": {
+                      "findings": 22
+                    }
+                  }
+                },
+                "metadata": {
+                  "durationMs": 4832052
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "night": "night-20261220T152957Z",
+      "handoffFromRunId": "durable_run_b5ce59dc-e3a0-4ac5-8126-bd9461a8272d",
+      "handoffFromAgentId": "scanner",
+      "handoffPayload": {
+        "findings": 38
+      },
+      "omegaDurableClaim": "claim_a8aad4f9-c82f-499c-a929-14dcb13ac4fd",
+      "assignedWorkerId": "nightshift",
+      "assignedAt": "2026-12-20T22:33:38.918Z",
+      "recoveredAt": "2026-12-20T22:33:38.897Z",
+      "previousStatus": "running",
+      "recoveredByWorkerId": "nightshift"
+    },
+    "startedAt": "2026-12-20T22:33:38.918Z",
+    "error": "",
+    "endedAt": "2026-12-20T23:54:11.559Z",
+    "output": {
+      "id": "run_33931047-fbc2-4c80-ac82-e80039b402da",
+      "agentId": "fixer",
+      "sessionId": "session_3f255f20-25da-45aa-bf47-b883bd91bf4b",
+      "content": "",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Have Tirion fix each finding on its own branch, then hand the branches over for gating."
+        },
+        {
+          "role": "user",
+          "content": "38 findings to fix"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-fix_findings",
+              "name": "fix_findings",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797806019067,
+            "omegaMemoryResponseProducedAtMs": 1797806019140
+          }
+        },
+        {
+          "role": "tool",
+          "name": "fix_findings",
+          "toolCallId": "call-fix_findings",
+          "content": "{\"errors\":[],\"handoff\":{\"agent\":\"gatekeeper\",\"reason\":\"22 findings waiting for the quality gate\",\"payload\":{\"findings\":22}}}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-omega_handoff",
+              "name": "omega_handoff",
+              "arguments": {
+                "agent": "gatekeeper",
+                "reason": "22 findings waiting for the quality gate",
+                "payload": {
+                  "findings": 22
+                }
+              }
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797806019067,
+            "omegaMemoryResponseProducedAtMs": 1797810851266
+          }
+        },
+        {
+          "role": "tool",
+          "name": "omega_handoff",
+          "toolCallId": "call-omega_handoff",
+          "content": "{\"ok\":true,\"handoff\":{\"toAgentId\":\"gatekeeper\",\"reason\":\"22 findings waiting for the quality gate\"}}"
+        }
+      ],
+      "toolResults": [
+        {
+          "id": "call-fix_findings",
+          "name": "fix_findings",
+          "ok": true,
+          "content": {
+            "errors": [],
+            "handoff": {
+              "agent": "gatekeeper",
+              "reason": "22 findings waiting for the quality gate",
+              "payload": {
+                "findings": 22
+              }
+            }
+          },
+          "metadata": {
+            "durationMs": 4832052
+          }
+        },
+        {
+          "id": "call-omega_handoff",
+          "name": "omega_handoff",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "handoff": {
+              "toAgentId": "gatekeeper",
+              "reason": "22 findings waiting for the quality gate"
+            }
+          }
+        }
+      ],
+      "learningItems": [
+        {
+          "agentId": "fixer",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool fix_findings succeeded for arguments linked to call call-fix_findings.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "fix_findings",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "fix_findings"
+          },
+          "id": "learn_4bc05fac-9137-4b0a-bdd1-9a6f28b44214",
+          "createdAt": "2026-12-20T23:54:11.543Z",
+          "updatedAt": "2026-12-20T23:54:11.543Z"
+        },
+        {
+          "agentId": "fixer",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool omega_handoff succeeded for arguments linked to call call-omega_handoff.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "omega_handoff",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "omega_handoff"
+          },
+          "id": "learn_a2e2fa4f-17ec-4b69-b5ad-810107a9f835",
+          "createdAt": "2026-12-20T23:54:11.545Z",
+          "updatedAt": "2026-12-20T23:54:11.545Z"
+        }
+      ],
+      "memoriesWritten": [],
+      "traceId": "trace_46a97069-473a-4b74-a417-7035794e580e",
+      "handoff": {
+        "toAgentId": "gatekeeper",
+        "reason": "22 findings waiting for the quality gate",
+        "payload": {
+          "findings": 22
+        }
+      },
+      "metadata": {
+        "contextPack": {
+          "query": "38 findings to fix",
+          "version": {
+            "id": "ctxv_0ecd3e20",
+            "fingerprint": "0ecd3e20",
+            "generatedAt": "2026-12-20T22:33:39.105Z",
+            "query": "38 findings to fix",
+            "tokenBudget": "unbounded",
+            "totalEstimatedTokens": 0,
+            "omitted": 0,
+            "refs": []
+          },
+          "generatedAt": "2026-12-20T22:33:39.105Z",
+          "totalEstimatedTokens": 0,
+          "tokenBudget": "unbounded",
+          "omitted": 0,
+          "retrieval": {
+            "entries": 0,
+            "entriesWithSignals": 0,
+            "modes": {}
+          },
+          "blocks": [],
+          "entries": []
+        },
+        "contextVersion": {
+          "id": "ctxrec_6e48db543b1bcb460d0b",
+          "contextVersionId": "ctxv_0ecd3e20",
+          "fingerprint": "6e48db543b1bcb460d0b5a7c3346e0b5786290399a2b7afc8f718870802239f6",
+          "source": "runtime",
+          "capturedAt": "2026-12-20T22:33:39.106Z",
+          "agentId": "fixer",
+          "agentName": "Fixer",
+          "runId": "run_33931047-fbc2-4c80-ac82-e80039b402da",
+          "traceId": "trace_46a97069-473a-4b74-a417-7035794e580e",
+          "sessionId": "session_3f255f20-25da-45aa-bf47-b883bd91bf4b",
+          "totalEstimatedTokens": 0,
+          "tokenBudget": "unbounded",
+          "omitted": 0,
+          "refs": 0,
+          "blocks": 0,
+          "entries": 0,
+          "rendered": false
+        }
+      }
+    },
+    "runtimeRunId": "run_33931047-fbc2-4c80-ac82-e80039b402da",
+    "runtimeTraceId": "trace_46a97069-473a-4b74-a417-7035794e580e"
+  },
+  {
+    "id": "durable_run_9e1cddc9-9eda-411b-b1ed-dabc50bef0e5",
+    "agent": {
+      "id": "gatekeeper",
+      "name": "Gatekeeper",
+      "instructions": "Merge findings that pass the quality gate. Hand failed ones back to the Fixer, or leave them for a human.",
+      "model": "step-planner",
+      "tools": [
+        "poll_pending_gates"
+      ],
+      "handoffs": [
+        "fixer"
+      ],
+      "memory": {
+        "enabled": false,
+        "scopes": []
+      },
+      "sandbox": {
+        "mode": "none"
+      }
+    },
+    "input": {
+      "input": "22 findings waiting for the quality gate"
+    },
+    "status": "succeeded",
+    "sessionId": "session_852526de-02c6-40e3-8751-6df0a7c788ec",
+    "traceId": "trace_d2508244-cd16-44df-b3c4-71208bfaa4b0",
+    "createdAt": "2026-12-20T23:54:11.576Z",
+    "updatedAt": "2026-12-21T00:24:22.343Z",
+    "checkpoints": [
+      {
+        "id": "checkpoint_6830f848-732d-4da6-83f2-3c859887e59d",
+        "createdAt": "2026-12-21T00:24:22.027Z",
+        "status": "running",
+        "reason": "Agent turn committed.",
+        "metadata": {
+          "omegaDurableClaim": "claim_26e4b15c-24b1-466e-b022-a8113aa1b268",
+          "omegaDurableConversation": "durable_run_9e1cddc9-9eda-411b-b1ed-dabc50bef0e5",
+          "omegaDurableTurn": {
+            "index": 0,
+            "messages": [
+              {
+                "role": "user",
+                "content": "22 findings waiting for the quality gate"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "call-poll_pending_gates",
+                    "name": "poll_pending_gates",
+                    "arguments": {}
+                  }
+                ],
+                "metadata": {
+                  "omegaMemoryInputAcceptedAtMs": 1797810851924,
+                  "omegaMemoryResponseProducedAtMs": 1797810851966
+                }
+              },
+              {
+                "role": "tool",
+                "name": "poll_pending_gates",
+                "toolCallId": "call-poll_pending_gates",
+                "content": "{\"errors\":[],\"summary\":\"Stopped waiting with 22 findings still open. The next night resumes.\"}"
+              }
+            ],
+            "receiptCarry": {
+              "protocol": "omega-society-receipt-carry/v0",
+              "messages": [],
+              "droppedReceiptBearing": false,
+              "unclassifiedMessages": 0
+            },
+            "toolResults": [
+              {
+                "id": "call-poll_pending_gates",
+                "name": "poll_pending_gates",
+                "ok": true,
+                "content": {
+                  "errors": [],
+                  "summary": "Stopped waiting with 22 findings still open. The next night resumes."
+                },
+                "metadata": {
+                  "durationMs": 1810022
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "night": "night-20261220T152957Z",
+      "handoffFromRunId": "durable_run_604108f6-a86a-458d-929b-f7c18df57fff",
+      "handoffFromAgentId": "fixer",
+      "handoffPayload": {
+        "findings": 22
+      },
+      "omegaDurableClaim": "claim_26e4b15c-24b1-466e-b022-a8113aa1b268",
+      "assignedWorkerId": "nightshift",
+      "assignedAt": "2026-12-20T23:54:11.770Z"
+    },
+    "startedAt": "2026-12-20T23:54:11.770Z",
+    "error": "",
+    "endedAt": "2026-12-21T00:24:22.342Z",
+    "output": {
+      "id": "run_6e6daa67-3f83-40d1-9d9c-57163df440b2",
+      "agentId": "gatekeeper",
+      "sessionId": "session_852526de-02c6-40e3-8751-6df0a7c788ec",
+      "content": "Gatekeeper finished with nothing to hand over.",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Merge findings that pass the quality gate. Hand failed ones back to the Fixer, or leave them for a human."
+        },
+        {
+          "role": "user",
+          "content": "22 findings waiting for the quality gate"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "call-poll_pending_gates",
+              "name": "poll_pending_gates",
+              "arguments": {}
+            }
+          ],
+          "metadata": {
+            "omegaMemoryInputAcceptedAtMs": 1797810851924,
+            "omegaMemoryResponseProducedAtMs": 1797810851966
+          }
+        },
+        {
+          "role": "tool",
+          "name": "poll_pending_gates",
+          "toolCallId": "call-poll_pending_gates",
+          "content": "{\"errors\":[],\"summary\":\"Stopped waiting with 22 findings still open. The next night resumes.\"}"
+        },
+        {
+          "role": "assistant",
+          "content": "Gatekeeper finished with nothing to hand over."
+        }
+      ],
+      "toolResults": [
+        {
+          "id": "call-poll_pending_gates",
+          "name": "poll_pending_gates",
+          "ok": true,
+          "content": {
+            "errors": [],
+            "summary": "Stopped waiting with 22 findings still open. The next night resumes."
+          },
+          "metadata": {
+            "durationMs": 1810022
+          }
+        }
+      ],
+      "learningItems": [
+        {
+          "agentId": "gatekeeper",
+          "scope": "agent",
+          "status": "candidate",
+          "content": "Tool poll_pending_gates succeeded for arguments linked to call call-poll_pending_gates.",
+          "confidence": 0.62,
+          "evidenceCount": 1,
+          "tags": [
+            "tool",
+            "poll_pending_gates",
+            "success"
+          ],
+          "metadata": {
+            "kind": "tool_success",
+            "source": "poll_pending_gates"
+          },
+          "id": "learn_1a593b13-ffad-46e7-a7ca-cdd099ae4690",
+          "createdAt": "2026-12-21T00:24:22.328Z",
+          "updatedAt": "2026-12-21T00:24:22.328Z"
+        }
+      ],
+      "memoriesWritten": [],
+      "traceId": "trace_95dd85c8-49cd-47ef-8168-e6e56f4ff621",
+      "metadata": {
+        "contextPack": {
+          "query": "22 findings waiting for the quality gate",
+          "version": {
+            "id": "ctxv_01bf53ec",
+            "fingerprint": "01bf53ec",
+            "generatedAt": "2026-12-20T23:54:11.945Z",
+            "query": "22 findings waiting for the quality gate",
+            "tokenBudget": "unbounded",
+            "totalEstimatedTokens": 0,
+            "omitted": 0,
+            "refs": []
+          },
+          "generatedAt": "2026-12-20T23:54:11.945Z",
+          "totalEstimatedTokens": 0,
+          "tokenBudget": "unbounded",
+          "omitted": 0,
+          "retrieval": {
+            "entries": 0,
+            "entriesWithSignals": 0,
+            "modes": {}
+          },
+          "blocks": [],
+          "entries": []
+        },
+        "contextVersion": {
+          "id": "ctxrec_c87762b5b7cb736fd8c6",
+          "contextVersionId": "ctxv_01bf53ec",
+          "fingerprint": "c87762b5b7cb736fd8c64243709899ebed57e50a737e88cb5d5860cae432934a",
+          "source": "runtime",
+          "capturedAt": "2026-12-20T23:54:11.945Z",
+          "agentId": "gatekeeper",
+          "agentName": "Gatekeeper",
+          "runId": "run_6e6daa67-3f83-40d1-9d9c-57163df440b2",
+          "traceId": "trace_95dd85c8-49cd-47ef-8168-e6e56f4ff621",
+          "sessionId": "session_852526de-02c6-40e3-8751-6df0a7c788ec",
+          "totalEstimatedTokens": 0,
+          "tokenBudget": "unbounded",
+          "omitted": 0,
+          "refs": 0,
+          "blocks": 0,
+          "entries": 0,
+          "rendered": false
+        }
+      }
+    },
+    "runtimeRunId": "run_6e6daa67-3f83-40d1-9d9c-57163df440b2",
+    "runtimeTraceId": "trace_95dd85c8-49cd-47ef-8168-e6e56f4ff621"
+  }
+]

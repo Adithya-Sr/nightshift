@@ -1,0 +1,5 @@
+2026-12-19T17:32:37.125Z code-bug-847f58683e0b new attempt=0 | detected
+2026-12-19T17:56:28.988Z code-bug-847f58683e0b new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong
+2026-12-20T15:30:58.680Z code-bug-847f58683e0b needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T23:04:08.908Z code-bug-847f58683e0b retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T23:08:47.344Z code-bug-847f58683e0b in_progress -> pending_gate attempt=1 | fix committed and pushed (f0b395740e35)

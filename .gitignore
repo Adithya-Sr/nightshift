@@ -1,6 +1,6 @@
 node_modules/
 .env
 .nightshift/
-runs/
-reports/
-omega-reports/
+/runs/
+/reports/
+/omega-reports/

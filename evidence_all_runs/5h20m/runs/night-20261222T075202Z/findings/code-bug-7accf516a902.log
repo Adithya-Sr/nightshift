@@ -1,0 +1,3 @@
+2026-12-22T07:54:42.517Z code-bug-7accf516a902 new attempt=0 | detected
+2026-12-22T11:07:25.381Z code-bug-7accf516a902 new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T11:09:15.827Z code-bug-7accf516a902 in_progress -> failed attempt=1 | check failed: npx tsc --noEmit | used lessons: mem_001a404e-a659-4584-8f24-d3534900a4b2

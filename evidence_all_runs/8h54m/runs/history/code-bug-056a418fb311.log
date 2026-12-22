@@ -1,0 +1,5 @@
+2026-12-19T17:34:09.791Z code-bug-056a418fb311 new attempt=0 | detected
+2026-12-19T17:56:28.998Z code-bug-056a418fb311 new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong; frontend/src/lib/session.tsx matches the sensitive path "session"
+2026-12-20T15:30:58.693Z code-bug-056a418fb311 needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T23:25:41.237Z code-bug-056a418fb311 retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T23:41:13.419Z code-bug-056a418fb311 in_progress -> pending_gate attempt=1 | fix committed and pushed (d350b2690851)

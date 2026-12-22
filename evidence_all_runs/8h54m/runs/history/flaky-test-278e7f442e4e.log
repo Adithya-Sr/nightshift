@@ -1,0 +1,6 @@
+2026-12-19T16:51:42.476Z flaky-test-278e7f442e4e new attempt=0 | detected
+2026-12-19T18:09:07.274Z flaky-test-278e7f442e4e new -> in_progress attempt=1 | triage: low risk
+2026-12-19T18:10:06.112Z flaky-test-278e7f442e4e in_progress -> failed attempt=1 | Tirion finished without changing any files
+2026-12-20T15:30:58.634Z flaky-test-278e7f442e4e failed -> retry attempt=1 | guardrails are off: released without a person
+2026-12-20T17:47:20.359Z flaky-test-278e7f442e4e retry -> in_progress attempt=2 | triage: low risk
+2026-12-20T18:01:33.799Z flaky-test-278e7f442e4e in_progress -> pending_gate attempt=2 | fix committed and pushed (cf9f081de867)

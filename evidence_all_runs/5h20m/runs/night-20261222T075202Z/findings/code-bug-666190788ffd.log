@@ -1,0 +1,3 @@
+2026-12-22T07:54:42.517Z code-bug-666190788ffd new attempt=0 | detected
+2026-12-22T11:05:24.843Z code-bug-666190788ffd new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T11:07:25.375Z code-bug-666190788ffd in_progress -> failed attempt=1 | check failed: npx tsc --noEmit

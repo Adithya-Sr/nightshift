@@ -1,0 +1,19 @@
+2026-12-19T17:34:09.791Z code-bug-c2630a187858 new attempt=0 | detected
+2026-12-19T17:56:29.007Z code-bug-c2630a187858 new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong
+2026-12-20T15:30:58.704Z code-bug-c2630a187858 needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T23:47:51.326Z code-bug-c2630a187858 retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T23:51:09.583Z code-bug-c2630a187858 in_progress -> failed attempt=1 | check failed: node backend/node_modules/typescript/bin/tsc --noEmit --skipLibCheck --target es2022 --module esnext...
+    Tirion exited with code 1: : exit 2
+    permission: shell, allowed once without asking
+    tool: shell, $d = Join-Path $env:TEMP 'apits-check'; New-Item -ItemType Directory -Force "$d/react" | Out-Null @' declare module 'react' { export function useState<S>(initial: S): [S, (value: S | ((previous: S) => S)) => void]; export function useRef<T>(initial: T): { current: T }; export function useCallback<T extends (...args: never[]) => unknown>(callback: T, deps: unknown[]): T; export function useEffect(effect: () => void | (() => void), deps?: unknown[]): void; } '@ | Set-Content "$d/react/index.d.ts" node backend/node_modules/typescript/bin/tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --lib es2022,dom frontend/src/lib/api.ts "$d/react/index.d.ts" "exit=$LASTEXITCODE"
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: incomplete after 2m 59s, 9 tool calls, 2 incomplete, 2 files, claude-opus-5-5, 199,782 input and 3,430 output tokens, $0.22, session sess_c3f5c8eea0803d78
+    warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `shell: node backend/node_modules/typescript/bin/tsc --noEmit --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --lib es2022,dom frontend/src/lib/api.ts` still fails, continue it in the session with `tirion --resume sess_c3f5c8eea0803d78`
+2026-12-21T10:42:24.210Z code-bug-c2630a187858 failed -> retry attempt=1 | guardrails are off: released without a person
+2026-12-21T12:11:26.450Z code-bug-c2630a187858 retry -> in_progress attempt=2 | triage: high risk, but guardrails are off
+2026-12-21T12:11:57.542Z code-bug-c2630a187858 in_progress -> failed attempt=2 | Tirion stopped: quota exhausted; resets in 2h 28m (2026-12-21 15:40)
+    Tirion exited with code 1: tirion: session sess_7e7f9a1bee49c717
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: failed after 8s, no tool calls, claude-opus-5-5, session sess_7e7f9a1bee49c717
+    error: quota exhausted; resets in 2h 28m (2026-12-21 15:40)
+      next: your allowance with the provider is used up until it resets in 2h 28m: continue it in the session with `tirion --resume sess_7e7f9a1bee49c717` once it does, or now on another provider's model with `tirion --resume sess_7e7f9a1bee49c717 --build-provider-profile <profile> --build-base-model <id>`

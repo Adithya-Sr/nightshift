@@ -1,0 +1,81 @@
+2026-12-20T15:29:57.072Z scanner    run.queued               reason="Queued durable-task schedule by-hand epoch night-20261220T152957Z because forced."
+2026-12-20T15:29:57.076Z scanner    run.dispatching
+2026-12-20T15:29:57.165Z scanner    run.started
+2026-12-20T15:29:57.182Z scanner    agent.contract.evaluated
+2026-12-20T15:29:57.203Z scanner    run.checkpointed
+2026-12-20T15:29:57.229Z scanner    model.requested          turn=0
+2026-12-20T15:29:57.246Z scanner    model.responded          turn=0
+2026-12-20T15:29:57.261Z scanner    tool.started             name="start_scan"
+2026-12-20T15:29:57.277Z scanner    tool.finished            name="start_scan" ok=true durationMs=1
+2026-12-20T15:29:57.298Z scanner    model.requested          turn=1
+2026-12-20T15:29:57.309Z scanner    model.responded          turn=1
+2026-12-20T15:29:57.320Z scanner    tool.started             name="pull_sonar_issues"
+2026-12-20T15:30:01.264Z scanner    tool.finished            name="pull_sonar_issues" ok=true durationMs=3933
+2026-12-20T15:30:01.282Z scanner    model.requested          turn=2
+2026-12-20T15:30:01.293Z scanner    model.responded          turn=2
+2026-12-20T15:30:01.304Z scanner    tool.started             name="pull_sonar_hotspots"
+2026-12-20T15:30:01.430Z scanner    tool.finished            name="pull_sonar_hotspots" ok=true durationMs=114
+2026-12-20T15:30:01.448Z scanner    model.requested          turn=3
+2026-12-20T15:30:01.463Z scanner    model.responded          turn=3
+2026-12-20T15:30:01.475Z scanner    tool.started             name="detect_flaky_tests"
+2026-12-20T15:30:51.487Z scanner    tool.finished            name="detect_flaky_tests" ok=true durationMs=50000
+2026-12-20T15:30:51.501Z scanner    model.requested          turn=4
+2026-12-20T15:30:51.513Z scanner    model.responded          turn=4
+2026-12-20T15:30:51.528Z scanner    tool.started             name="scan_ports"
+2026-12-20T15:30:51.544Z scanner    tool.finished            name="scan_ports" ok=true durationMs=1
+2026-12-20T15:30:51.561Z scanner    model.requested          turn=5
+2026-12-20T15:30:51.576Z scanner    model.responded          turn=5
+2026-12-20T15:30:51.591Z scanner    tool.started             name="review_codebase"
+2026-12-20T15:30:52.481Z scanner    tool.finished            name="review_codebase" ok=true durationMs=879
+2026-12-20T15:30:52.497Z scanner    model.requested          turn=6
+2026-12-20T15:30:52.508Z scanner    model.responded          turn=6
+2026-12-20T15:30:52.521Z scanner    tool.started             name="report_pull_requests"
+2026-12-20T15:30:58.474Z scanner    tool.finished            name="report_pull_requests" ok=true durationMs=5939
+2026-12-20T15:30:58.489Z scanner    model.requested          turn=7
+2026-12-20T15:30:58.501Z scanner    model.responded          turn=7
+2026-12-20T15:30:58.515Z scanner    tool.started             name="release_held_findings"
+2026-12-20T15:30:58.711Z scanner    tool.finished            name="release_held_findings" ok=true durationMs=185
+2026-12-20T15:30:58.723Z scanner    model.requested          turn=8
+2026-12-20T15:30:58.734Z scanner    model.responded          turn=8
+2026-12-20T15:30:58.745Z scanner    tool.started             name="save_baseline"
+2026-12-20T15:30:58.759Z scanner    tool.finished            name="save_baseline" ok=true durationMs=3
+2026-12-20T15:30:58.774Z scanner    model.requested          turn=9
+2026-12-20T15:30:58.786Z scanner    model.responded          turn=9
+2026-12-20T15:30:58.796Z scanner    tool.finished            name="omega_handoff" ok=true
+2026-12-20T15:30:59.102Z scanner    run.finished
+2026-12-20T15:30:59.114Z scanner    run.finished
+2026-12-20T15:30:59.131Z fixer      run.queued               reason="Handed over by scanner: 38 findings to fix"
+2026-12-20T15:30:59.271Z fixer      run.dispatching
+2026-12-20T15:30:59.444Z fixer      run.started
+2026-12-20T15:30:59.456Z fixer      agent.contract.evaluated
+2026-12-20T15:30:59.468Z fixer      run.checkpointed
+2026-12-20T15:30:59.479Z fixer      model.requested          turn=0
+2026-12-20T15:30:59.491Z fixer      model.responded          turn=0
+2026-12-20T15:30:59.504Z fixer      tool.started             name="fix_findings"
+2026-12-20T22:33:38.899Z fixer      run.checkpointed         reason="Recovered stale running job for redispatch." status="queued"
+2026-12-20T22:33:38.919Z fixer      run.dispatching
+2026-12-20T22:33:39.080Z fixer      run.started
+2026-12-20T22:33:39.092Z fixer      agent.contract.evaluated
+2026-12-20T22:33:39.107Z fixer      run.checkpointed
+2026-12-20T22:33:39.127Z fixer      model.requested          turn=0
+2026-12-20T22:33:39.141Z fixer      model.responded          turn=0
+2026-12-20T22:33:39.156Z fixer      tool.started             name="fix_findings"
+2026-12-20T23:54:11.220Z fixer      tool.finished            name="fix_findings" ok=true durationMs=4832052
+2026-12-20T23:54:11.253Z fixer      model.requested          turn=1
+2026-12-20T23:54:11.267Z fixer      model.responded          turn=1
+2026-12-20T23:54:11.281Z fixer      tool.finished            name="omega_handoff" ok=true
+2026-12-20T23:54:11.549Z fixer      run.finished
+2026-12-20T23:54:11.559Z fixer      run.finished
+2026-12-20T23:54:11.577Z gatekeeper run.queued               reason="Handed over by fixer: 22 findings waiting for the quality gate"
+2026-12-20T23:54:11.772Z gatekeeper run.dispatching
+2026-12-20T23:54:11.924Z gatekeeper run.started
+2026-12-20T23:54:11.934Z gatekeeper agent.contract.evaluated
+2026-12-20T23:54:11.945Z gatekeeper run.checkpointed
+2026-12-20T23:54:11.954Z gatekeeper model.requested          turn=0
+2026-12-20T23:54:11.966Z gatekeeper model.responded          turn=0
+2026-12-20T23:54:11.977Z gatekeeper tool.started             name="poll_pending_gates"
+2026-12-21T00:24:22.011Z gatekeeper tool.finished            name="poll_pending_gates" ok=true durationMs=1810022
+2026-12-21T00:24:22.033Z gatekeeper model.requested          turn=1
+2026-12-21T00:24:22.049Z gatekeeper model.responded          turn=1
+2026-12-21T00:24:22.331Z gatekeeper run.finished
+2026-12-21T00:24:22.342Z gatekeeper run.finished

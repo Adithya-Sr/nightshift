@@ -1,0 +1,23 @@
+2026-12-22T07:54:42.517Z code-bug-b32e5781250c new attempt=0 | detected
+2026-12-22T11:11:13.596Z code-bug-b32e5781250c new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T11:12:12.343Z code-bug-b32e5781250c in_progress -> needs_human attempt=1 | couldn't reproduce: the finding may be wrong | used lessons: mem_001a404e-a659-4584-8f24-d3534900a4b2, mem_5ced4fa0-f9c6-432b-bf0f-381c812f2d9a, mem_b287549b-d516-4dcc-a4f9-42fd1f150246
+    tirion: session sess_a6b5231fb5500a69
+    tool: read_slice, backend/test/delivery.test.ts
+    tool: glob, backend/{src/**/*.ts,test/**/*.ts,package.json,tsconfig*.json}
+    tool: shell, git status --short; git log --oneline -3 -- backend/test/delivery.test.ts; git show HEAD --stat | Select-Object -First 15
+    tool: grep, now\(|pickupDelayMs
+    tool: shell, git show e2a444c --stat | Select-Object -First 12
+    tool: shell, Get-Content backend/package.json | Select-String '"test"'; cd backend; npx tsx --test --test-timeout=60000 test/delivery.test.ts 2>&1 | Select-Object -Last 12
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: completed in 42s, 6 tool calls, 1 file, claude-opus-5-5, 119,563 input and 1,821 output tokens, $0.14, session sess_a6b5231fb5500a69
+    This bug is no longer in the code, so I changed nothing and added no regression test.
+
+    The finding describes an older version of `backend/test/delivery.test.ts`. Commit `e2a444c` ("Fix flaky-test-f4ac46483aa1") already replaced the real-time polling with the approach the finding suggests:
+
+    - The test drives a controlled clock: `config.now = () => clock`, with `pickupDelayMs: 40`. `advanceDeliveries` in `backend/src/services/orders.ts` reads that clock through `config.now()`.
+    - There is no `setTimeout` loop and no 5 ms tolerance. The test sets the clock to `readyAt + pickupDelayMs - 1` and asserts the order is still `ready`. It then sets it to `readyAt + pickupDelayMs` and asserts `out_for_delivery`, with the event timestamp exactly equal to the due time.
+    - `readyAt` is the clock value that was in force when the status changed to `ready`, so the "taken too late" problem is gone too.
+
+    Because the test no longer depends on real time, no timer delay or slow SQLite query can make it fail. That means I couldn't write a test that fails on the current code, which is the condition you set for making a change.
+
+    The current test passes when run on its own (`npx tsx --test --test-timeout=60000 test/delivery.test.ts`: 1 pass, 0 fail). It's still on your known-flaky list, which looks out of date since that fix.

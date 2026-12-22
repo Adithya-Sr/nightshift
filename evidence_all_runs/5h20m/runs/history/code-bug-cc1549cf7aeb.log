@@ -1,0 +1,63 @@
+2026-12-22T07:57:32.944Z code-bug-cc1549cf7aeb new attempt=0 | detected
+2026-12-22T11:51:25.502Z code-bug-cc1549cf7aeb new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T11:58:27.170Z code-bug-cc1549cf7aeb in_progress -> failed attempt=1 | check failed: node node_modules/typescript/bin/tsc --noEmit | used lessons: mem_bf909729-f7d6-4acf-9a7c-cfaf92f3b18b, mem_001a404e-a659-4584-8f24-d3534900a4b2, mem_5ced4fa0-f9c6-432b-bf0f-381c812f2d9a, mem_b287549b-d516-4dcc-a4f9-42fd1f150246, mem_5351d133-02ef-4c18-9fe4-196a1972e780
+    tirion: session sess_cf1145ed4224dfea
+    tool: read_slice, frontend/src/components/ui.tsx
+    tool: glob, frontend/**/*.test.*
+    tool: read_slice, frontend/package.json
+    tool: read_slice, package.json
+    tool: glob, **/*.test.*
+    tool: grep, Pager|No restaurants match
+    tool: read_slice, backend/test/discover-search-button.test.ts
+    tool: read_slice, frontend/src/components/discover.tsx
+    tool: read_slice, backend/package.json
+    tool: read_slice, backend/tsconfig.json
+    tool: grep, import .* from
+    tool: read_slice, backend/test/signin-destination-redirect.test.ts
+    tool: apply_patch, frontend/src/components/ui.tsx
+    permission: shell, allowed once without asking
+    tool: shell, git diff frontend/src/components/ui.tsx > $env:TEMP\ui.patch; git checkout -- frontend/src/components/ui.tsx; cd backend; node --import tsx --test --test-timeout=60000 test/pager-past-end.test.ts 2>&1 | Select-String -Pattern "^# (pass|fail)|got"; cd ..; git apply $env:TEMP\ui.patch; cd backend; node --import tsx --test --test-timeout=60000 test/pager-past-end.test.ts 2>&1 | Select-String -Pattern "^# (pass|fail)"; npx tsc --noEmit; "backend tsc exit $LASTEXITCODE"; cd ../frontend; npx tsc --noEmit; "frontend tsc exit $LASTEXITCODE"
+    tool: read_slice, frontend/src/components/ui.tsx
+    tool: apply_patch, frontend/src/components/ui.tsx
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/pager-past-end.test.ts 2>&1 | Select-String -Pattern "^# (pass|fail)"; npx tsc --noEmit 2>&1 | Select-String "pager-past-end"; "done"
+    tool: invoke_deferred_tool, failed: provider response interrupted before completion; tool was not executed
+    tool: task_stop, 12
+    tool: task_output, 15
+    tool: shell, node --import tsx --test --test-timeout=60000 test/pager-past-end.test.ts 2>&1 | Select-Object -Last 12
+    tool: shell, $o = node node_modules/typescript/bin/tsc --noEmit 2>&1; "backend exit $LASTEXITCODE"; $o | Select-String "pager-past-end"; Test-Path ../frontend/node_modules/typescript; Test-Path ../frontend/node_modules/react
+    tool: shell, git status --short; git diff --stat
+    tool: shell, node node_modules/typescript/bin/tsc --noEmit
+    tool: shell, node node_modules/typescript/bin/tsc --noEmit, failed: exit 2
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: incomplete after 6m 40s, 24 tool calls, 4 incomplete, 9 files, claude-opus-5-5, 644,378 input and 7,405 output tokens, $0.61, session sess_cf1145ed4224dfea
+    warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `shell: node node_modules/typescript/bin/tsc --noEmit` still fails, continue it in the session with `tirion --resume sess_cf1145ed4224dfea`
+    I've fixed the bug, and the finding was real. With 20 restaurants at 12 per page and `page=9`, the pager showed "Page 9 of 2" with Next disabled. The only working button was Previous, which went to page 8, another empty page. The new test failed on the old code for exactly this reason.
+
+    **Fix:**
+    - **`frontend/src/components/ui.tsx`** (`Pager`): when `page` is past the last page, the pager now shows "Page 9 is past the end." and a "Go to page N" button that calls `onPage(pages)`. This jumps straight back to the last real page.
+    - **`frontend/src/components/discover.tsx`**: "No restaurants match" now shows only when `total === 0`, not whenever the current page has no items. The page no longer says "N restaurants" and "no restaurants match" at the same time.
+
+    **Test:** I added `backend/test/pager-past-end.test.ts`, named "nightshift: a page number past the last page offers a way back to real results". It follows the pattern of `signin-destination-redirect.test.ts`: it pulls `Pager` out of `ui.tsx`, compiles it with TypeScript using a tiny stand-in for React, and checks that some enabled button leads to a page that exists. It covers page 9 of 2 and page 3 of 1.
+    - Before the fix it failed with `page 9 of 2: no control leads to an existing page (got [8])`.
+    - After the fix it passes.
+
+    **Checks:**
+    - **Backend `tsc --noEmit`** exits with code 2. The errors I saw were in `test/address-validation.test.ts`, which I didn't touch, and none were in the new test file.
+    - **Frontend `tsc --noEmit`** didn't run. TypeScript and React aren't installed in `frontend/node_modules`, and `npx` couldn't download them offline. My change to `ui.tsx` is a small JSX addition using the props the component already had.
+    - I didn't run the full test suite, only the new test.
+
+    During the before/after check, a temporary patch file got saved in the wrong encoding, so my fix was briefly reverted. I re-applied it and the final files are as described.
+
+    I reran the backend typecheck on its own. It exits with code 2, and all of its errors are TS2769 at `test/address-validation.test.ts` line 18. I didn't touch that file, and the new `test/pager-past-end.test.ts` has no errors. So the backend typecheck fails, but not because of my change.
+
+    The frontend typecheck still can't run. TypeScript isn't installed in `frontend/node_modules`, and it can't be downloaded offline.
+
+    The bug is fixed, but the backend typecheck still fails, from a file I didn't change. Its only error is TS2769 at `backend/test/address-validation.test.ts` line 18. `git status` shows that file unmodified, so the error was there before this fix, and I left it alone as asked. My new `backend/test/pager-past-end.test.ts` has no typecheck errors.
+
+    **Fix:**
+    - **`frontend/src/components/ui.tsx`**: when the page number in the link is past the last page, `Pager` now shows "Page N is past the end." with a "Go to page {last}" button.
+    - **`frontend/src/components/discover.tsx`**: "No restaurants match" now shows only when there are no matching restaurants at all (`total === 0`), not just because the current page is empty.
+
+    **Test:** `backend/test/pager-past-end.test.ts` ("nightshift: a page number past the last page offers a way back to real results"). On the old code it failed with `page 9 of 2: no control leads to an existing page (got [8])`; with the fix it passes.
+
+    **Not checked:** the frontend typecheck can't run here because TypeScript and React aren't installed in `frontend/node_modules`, and they can't be downloaded offline. To check it, run `npm install` and then `npm run typecheck` in `frontend/`.

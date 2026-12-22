@@ -1,0 +1,24 @@
+2026-12-19T17:32:37.125Z code-bug-47468c46db8f new attempt=0 | detected
+2026-12-19T17:56:28.986Z code-bug-47468c46db8f new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong
+2026-12-20T15:30:58.676Z code-bug-47468c46db8f needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T21:24:39.510Z code-bug-47468c46db8f retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T23:04:08.895Z code-bug-47468c46db8f in_progress -> failed attempt=1 | timed out
+    Tirion timed out: d its task handle after 120000 ms and is still running); press ctrl+c to stop waiting and finalize the session
+    tirion: waiting up to 3239s for 1 background task to report (#14 shell running — shell yielded its task handle after 120000 ms and is still running); press ctrl+c to stop waiting and finalize the session
+    tirion: waiting up to 3209s for 1 background task to report (#14 shell running — shell yielded its task handle after 120000 ms and is still running); press ctrl+c to stop waiting and finalize the session
+    tirion: waiting up to 3179s for 1 background task to report (#14 shell running — shell yielded its task handle after 120000 ms and is still running); press ctrl+c to stop waiting and finalize the session
+    tirion: waiting up to 3149s for 1 background task to report (#14 shell running — shell yielded its task handle after 120000 ms and is still running); press ctrl+c to stop waiting and finalize the session
+    tirion: waiting up to 3119s for 1 background task to report (#14 shell running — shell yielded its task handle after 120000 ms and is still running); press ctrl+c to stop waiting and finalize the session
+
+    warning: --timeout elapsed; cancelling the run and finalizing the session
+    tirion: cancelled after 30m 00s, 17 tool calls, 4 incomplete, 9 files, claude-opus-5-5, 808,610 input and 9,098 output tokens, $0.87, session sess_708e9a3557312844
+    error: interrupted by termination signal (SIGTERM)
+      next: continue it in the session with `tirion --resume sess_708e9a3557312844`
+2026-12-21T10:42:24.198Z code-bug-47468c46db8f failed -> retry attempt=1 | guardrails are off: released without a person
+2026-12-21T12:10:23.823Z code-bug-47468c46db8f retry -> in_progress attempt=2 | triage: high risk, but guardrails are off
+2026-12-21T12:10:54.858Z code-bug-47468c46db8f in_progress -> failed attempt=2 | Tirion stopped: quota exhausted; resets in 2h 29m (2026-12-21 15:40)
+    Tirion exited with code 1: tirion: session sess_632528a518cc73ad
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: failed after 8s, no tool calls, claude-opus-5-5, session sess_632528a518cc73ad
+    error: quota exhausted; resets in 2h 29m (2026-12-21 15:40)
+      next: your allowance with the provider is used up until it resets in 2h 29m: continue it in the session with `tirion --resume sess_632528a518cc73ad` once it does, or now on another provider's model with `tirion --resume sess_632528a518cc73ad --build-provider-profile <profile> --build-base-model <id>`

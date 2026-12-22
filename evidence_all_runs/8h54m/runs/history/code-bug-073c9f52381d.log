@@ -1,0 +1,29 @@
+2026-12-19T17:32:37.125Z code-bug-073c9f52381d new attempt=0 | detected
+2026-12-19T17:56:28.982Z code-bug-073c9f52381d new -> needs_human attempt=0 | triage: high risk, it was found by an AI review, which can be wrong
+2026-12-20T15:30:58.673Z code-bug-073c9f52381d needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T19:05:03.174Z code-bug-073c9f52381d retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T21:24:39.494Z code-bug-073c9f52381d in_progress -> failed attempt=1 | timed out
+    Tirion timed out:  tsx --test test/pricing.test.ts
+    tool: apply_patch, backend/src/services/pricing.ts
+    tool: shell, npm test; npm run typecheck
+    tool: task_stop, 6
+    tool: task_output, 4
+    tool: task_stop, 4
+    tool: read_slice, backend/test/helpers.ts
+    permission: shell, allowed once without asking
+    tool: shell, $p = Start-Process node -ArgumentList '--import','tsx','test/pricing.test.ts' -NoNewWindow -PassThru; $null = $p.Handle; if ($p.WaitForExit(240000)) { "test exit $($p.ExitCode)"; exit $p.ExitCode } else { $p.Kill(); 'test TIMED OUT'; exit 1 }
+    tool: task_output, 8
+    permission: shell, allowed once without asking
+    tool: shell, $fail = 0; $runs = @(,@('../node_modules/typescript/bin/tsc','--noEmit')); if (Test-Path node_modules/typescript/bin/tsc) { $runs = @(,@('node_modules/typescript/bin/tsc','--noEmit')) }; Get-ChildItem test -Recurse -Filter '*.test.ts' | ForEach-Object { $runs += ,@('--import','tsx',('"' + $_.FullName + '"')) }; foreach ($r in $runs) { "== $($r[-1])"; $p = Start-Process node -ArgumentList $r -NoNewWindow -PassThru; $null = $p.Handle; if ($p.WaitForExit(45000)) { "exit $($p.ExitCode)"; if ($p.ExitCode) { $fail = 1 } } else { $p.Kill(); 'TIMED OUT'; $fail = 1 } }; exit $fail
+    tool: task_output, 9
+
+    warning: --timeout elapsed; cancelling the run and finalizing the session
+    warning: session finalization is waiting for 1 background task (#9 shell running — shell running); stop has been requested for that work; it has one bounded grace to finish its own teardown before the session closes
+2026-12-21T10:42:24.191Z code-bug-073c9f52381d failed -> retry attempt=1 | guardrails are off: released without a person
+2026-12-21T12:09:44.788Z code-bug-073c9f52381d retry -> in_progress attempt=2 | triage: high risk, but guardrails are off
+2026-12-21T12:10:23.817Z code-bug-073c9f52381d in_progress -> failed attempt=2 | Tirion stopped: quota exhausted; resets in 2h 29m (2026-12-21 15:40)
+    Tirion exited with code 1: tirion: session sess_675d4568d76b8635
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: failed after 11s, no tool calls, claude-opus-5-5, session sess_675d4568d76b8635
+    error: quota exhausted; resets in 2h 29m (2026-12-21 15:40)
+      next: your allowance with the provider is used up until it resets in 2h 29m: continue it in the session with `tirion --resume sess_675d4568d76b8635` once it does, or now on another provider's model with `tirion --resume sess_675d4568d76b8635 --build-provider-profile <profile> --build-base-model <id>`

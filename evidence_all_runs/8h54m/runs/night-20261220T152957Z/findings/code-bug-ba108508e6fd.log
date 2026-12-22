@@ -1,0 +1,3 @@
+2026-12-20T15:30:58.663Z code-bug-ba108508e6fd needs_human -> retry attempt=0 | guardrails are off: released without a person
+2026-12-20T18:21:59.049Z code-bug-ba108508e6fd retry -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-20T18:37:28.610Z code-bug-ba108508e6fd in_progress -> pending_gate attempt=1 | fix committed and pushed (3e72e3a64271)

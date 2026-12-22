@@ -1,0 +1,4 @@
+2026-12-22T07:58:54.933Z code-bug-f4a80ae8390b new attempt=0 | detected
+2026-12-22T12:06:04.120Z code-bug-f4a80ae8390b new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T12:09:19.251Z code-bug-f4a80ae8390b in_progress -> pending_gate attempt=1 | fix committed and pushed (3e7e52f9345e) | used lessons: mem_bf909729-f7d6-4acf-9a7c-cfaf92f3b18b, mem_5351d133-02ef-4c18-9fe4-196a1972e780, mem_001a404e-a659-4584-8f24-d3534900a4b2, mem_5ced4fa0-f9c6-432b-bf0f-381c812f2d9a, mem_b287549b-d516-4dcc-a4f9-42fd1f150246
+2026-12-22T13:12:36.932Z code-bug-f4a80ae8390b pending_gate -> needs_human attempt=1 | SonarQube Cloud didn't analyse PR #31. Its Free plan only covers pull requests into the main branch. Review and merge it yourself

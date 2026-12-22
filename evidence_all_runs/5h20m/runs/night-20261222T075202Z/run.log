@@ -1,0 +1,389 @@
+2026-12-22T07:52:03.114Z scanner: new finding cve-44024396f8d9
+2026-12-22T07:52:03.121Z scanner: new finding cve-980548188e73
+2026-12-22T07:52:03.128Z scanner: new finding cve-9b56b9a72dde
+2026-12-22T07:52:03.136Z scanner: new finding cve-4dd133562c55
+2026-12-22T07:52:03.144Z scanner: new finding cve-2e38d9fc6a25
+2026-12-22T07:52:03.152Z scanner: new finding cve-1f3c7d928fc5
+2026-12-22T07:52:03.158Z scanner: new finding cve-eb927efc68ca
+2026-12-22T07:52:03.167Z scanner: new finding cve-bace4e752fe4
+2026-12-22T07:52:03.173Z scanner: new finding cve-92525e7d02bf
+2026-12-22T07:52:03.182Z scanner: new finding cve-9675f4807e9e
+2026-12-22T07:52:03.190Z scanner: new finding cve-99a54ca7e124
+2026-12-22T07:52:03.202Z scanner: new finding cve-9ebb289ada55
+2026-12-22T07:52:03.210Z scanner: new finding cve-ce07bc451e89
+2026-12-22T07:52:03.220Z scanner: new finding cve-5b5d8080b67e
+2026-12-22T07:52:03.226Z scanner: new finding cve-8203a9236cdd
+2026-12-22T07:52:03.233Z scanner: new finding cve-b373c96e56d4
+2026-12-22T07:52:03.238Z scanner: new finding cve-d8f0c1223f9f
+2026-12-22T07:52:03.243Z scanner: new finding cve-ac580cb6df95
+2026-12-22T07:52:03.249Z scanner: new finding cve-495b28825322
+2026-12-22T07:53:05.379Z scanner: new finding flaky-test-f4ac46483aa1
+2026-12-22T07:53:05.386Z scanner: new finding flaky-test-278e7f442e4e
+2026-12-22T07:53:05.458Z scanner: skipped scan_ports, SCAN_TARGET_HOST isn't set
+2026-12-22T07:53:06.543Z scanner: Tirion is reviewing 24 file(s) of main, batch 1 of 3
+2026-12-22T07:54:42.557Z scanner: new finding code-bug-b1630b803f35
+2026-12-22T07:54:42.559Z scanner: new finding code-bug-0553a738b2c6
+2026-12-22T07:54:42.560Z scanner: new finding code-bug-666190788ffd
+2026-12-22T07:54:42.561Z scanner: new finding code-bug-568025efad2a
+2026-12-22T07:54:42.561Z scanner: new finding code-bug-7accf516a902
+2026-12-22T07:54:42.562Z scanner: new finding code-bug-b32e5781250c
+2026-12-22T07:54:42.562Z scanner: Tirion is reviewing 24 file(s) of main, batch 2 of 3
+2026-12-22T07:56:01.906Z scanner: new finding code-bug-a6687bb65b85
+2026-12-22T07:56:01.906Z scanner: new finding code-bug-d8e971fea1be
+2026-12-22T07:56:01.907Z scanner: Tirion is reviewing 12 file(s) of main, batch 3 of 3
+2026-12-22T07:57:32.954Z scanner: new finding code-bug-3006269b3a7b
+2026-12-22T07:57:32.954Z scanner: new finding code-bug-cc1549cf7aeb
+2026-12-22T07:57:36.850Z scanner: PR #5, Tirion is reviewing e7ed483f7008
+2026-12-22T07:58:17.964Z scanner: new finding cve-a2caa9c40431 in PR #5
+2026-12-22T07:58:17.971Z scanner: new finding cve-98799b643532 in PR #5
+2026-12-22T07:58:17.981Z scanner: new finding code-bug-52745269f484 in PR #5
+2026-12-22T07:58:17.994Z scanner: PR #5, 3 problem(s), see reports/pr-5.md
+2026-12-22T07:58:20.328Z scanner: PR #4, Tirion is reviewing f801b29330c0
+2026-12-22T07:58:54.938Z scanner: new finding code-bug-f4a80ae8390b in PR #4
+2026-12-22T07:58:54.944Z scanner: new finding code-bug-f71bff3653fc in PR #4
+2026-12-22T07:58:54.950Z scanner: PR #4, 2 problem(s), see reports/pr-4.md
+2026-12-22T07:58:57.465Z scanner: PR #3, Tirion is reviewing 40eff6510d4d
+2026-12-22T07:59:37.890Z scanner: new finding code-bug-fb679e2f2179 in PR #3
+2026-12-22T07:59:37.897Z scanner: new finding code-bug-711a2588b4ab in PR #3
+2026-12-22T07:59:37.903Z scanner: PR #3, 2 problem(s), see reports/pr-3.md
+2026-12-22T07:59:37.964Z scanner: guardrails are off, released 0 held findings
+2026-12-22T07:59:38.016Z scanner: finished, 38 finding(s) to fix, 0 waiting for the quality gate
+2026-12-22T07:59:38.378Z omega: scanner handed over to fixer: 38 findings to fix
+2026-12-22T07:59:52.285Z fixer: flaky-test-f4ac46483aa1 attempt 1, running Tirion
+2026-12-22T08:01:11.544Z fixer: flaky-test-f4ac46483aa1 running the tests on the fix
+2026-12-22T08:01:23.133Z fixer: flaky-test-f4ac46483aa1 is waiting for the quality gate
+2026-12-22T08:01:40.387Z fixer: flaky-test-278e7f442e4e attempt 1, running Tirion
+2026-12-22T08:31:46.558Z fixer: flaky-test-278e7f442e4e failed: timed out after 30 min
+2026-12-22T08:31:56.222Z fixer: cve-44024396f8d9 attempt 1, running Tirion
+2026-12-22T08:32:29.199Z fixer: cve-44024396f8d9 running the tests on the fix
+2026-12-22T08:32:37.791Z fixer: cve-44024396f8d9 is waiting for the quality gate
+2026-12-22T08:32:55.153Z fixer: cve-980548188e73 attempt 1, running Tirion
+2026-12-22T08:34:03.566Z fixer: cve-980548188e73 failed: network denied: git ls-remote --tags https://github.com/SonarSource/sonarqube-scan-action "v9*"
+2026-12-22T08:34:15.940Z fixer: cve-9b56b9a72dde attempt 1, running Tirion
+2026-12-22T08:36:07.310Z fixer: cve-9b56b9a72dde running its proof test on the base commit
+2026-12-22T08:36:39.506Z fixer: cve-9b56b9a72dde running the tests on the fix
+2026-12-22T08:36:48.890Z fixer: cve-9b56b9a72dde is waiting for the quality gate
+2026-12-22T08:37:07.557Z fixer: cve-4dd133562c55 attempt 1, running Tirion
+2026-12-22T09:07:13.630Z fixer: cve-4dd133562c55 failed: timed out after 30 min
+2026-12-22T09:07:22.799Z fixer: cve-2e38d9fc6a25 attempt 1, running Tirion
+2026-12-22T09:12:27.633Z fixer: cve-2e38d9fc6a25 running its proof test on the base commit
+2026-12-22T09:12:53.864Z fixer: cve-2e38d9fc6a25 running the tests on the fix
+2026-12-22T09:13:02.880Z fixer: cve-2e38d9fc6a25 is waiting for the quality gate
+2026-12-22T09:13:18.876Z fixer: cve-1f3c7d928fc5 attempt 1, running Tirion
+2026-12-22T09:14:13.807Z fixer: cve-1f3c7d928fc5 failed: Tirion couldn't write a test that fails before the fix
+2026-12-22T09:14:23.013Z fixer: cve-eb927efc68ca attempt 1, running Tirion
+2026-12-22T09:15:02.064Z fixer: cve-eb927efc68ca failed: Tirion couldn't write a test that fails before the fix
+2026-12-22T09:15:11.040Z fixer: cve-bace4e752fe4 attempt 1, running Tirion
+2026-12-22T09:30:48.703Z fixer: cve-bace4e752fe4 running its proof test on the base commit
+2026-12-22T09:31:14.484Z fixer: cve-bace4e752fe4 running the tests on the fix
+2026-12-22T09:31:24.462Z omega: resuming the interrupted night
+2026-12-22T09:31:29.622Z fixer: cve-bace4e752fe4 has no finished commit, repeating attempt 1
+2026-12-22T09:31:38.686Z fixer: cve-bace4e752fe4 attempt 1, running Tirion
+2026-12-22T09:32:57.246Z fixer: cve-bace4e752fe4 running its proof test on the base commit
+2026-12-22T09:33:22.096Z fixer: cve-bace4e752fe4 running the tests on the fix
+2026-12-22T09:33:30.569Z fixer: cve-bace4e752fe4 is waiting for the quality gate
+2026-12-22T09:33:44.400Z fixer: cve-92525e7d02bf attempt 1, running Tirion
+2026-12-22T09:34:56.226Z fixer: cve-92525e7d02bf running its proof test on the base commit
+2026-12-22T09:35:21.460Z fixer: cve-92525e7d02bf running the tests on the fix
+2026-12-22T09:35:30.623Z fixer: cve-92525e7d02bf is waiting for the quality gate
+2026-12-22T09:35:42.328Z fixer: cve-9675f4807e9e attempt 1, running Tirion
+2026-12-22T09:49:56.587Z fixer: cve-9675f4807e9e failed: check failed: node node_modules/typescript/bin/tsc --noEmit -p .
+2026-12-22T09:50:05.912Z fixer: cve-99a54ca7e124 attempt 1, running Tirion
+2026-12-22T09:53:07.976Z fixer: cve-99a54ca7e124 running the tests on the fix
+2026-12-22T09:53:16.731Z fixer: cve-99a54ca7e124 is waiting for the quality gate
+2026-12-22T09:53:29.508Z fixer: cve-9ebb289ada55 attempt 1, running Tirion
+2026-12-22T09:56:18.626Z fixer: cve-9ebb289ada55 running the tests on the fix
+2026-12-22T09:56:27.335Z fixer: cve-9ebb289ada55 is waiting for the quality gate
+2026-12-22T09:56:40.331Z fixer: cve-ce07bc451e89 attempt 1, running Tirion
+2026-12-22T09:58:19.628Z fixer: cve-ce07bc451e89 failed: check failed: npx tsc --noEmit
+2026-12-22T09:58:28.490Z fixer: cve-5b5d8080b67e attempt 1, running Tirion
+2026-12-22T09:58:28.507Z fixer: cve-5b5d8080b67e gets 1 lesson(s) from earlier attempts
+2026-12-22T10:28:35.244Z fixer: cve-5b5d8080b67e failed: timed out after 30 min
+2026-12-22T10:28:48.844Z fixer: cve-8203a9236cdd attempt 1, running Tirion
+2026-12-22T10:28:48.873Z fixer: cve-8203a9236cdd gets 2 lesson(s) from earlier attempts
+2026-12-22T10:32:30.834Z fixer: cve-8203a9236cdd running its proof test on the base commit
+2026-12-22T10:33:03.628Z fixer: cve-8203a9236cdd running the tests on the fix
+2026-12-22T10:33:14.743Z fixer: cve-8203a9236cdd is waiting for the quality gate
+2026-12-22T10:33:34.220Z fixer: cve-b373c96e56d4 attempt 1, running Tirion
+2026-12-22T10:33:34.242Z fixer: cve-b373c96e56d4 gets 2 lesson(s) from earlier attempts
+2026-12-22T10:36:20.918Z fixer: cve-b373c96e56d4 failed: network denied: npm ci --no-audit --no-fund --ignore-scripts
+2026-12-22T10:36:33.776Z fixer: cve-d8f0c1223f9f attempt 1, running Tirion
+2026-12-22T10:36:33.809Z fixer: cve-d8f0c1223f9f gets 3 lesson(s) from earlier attempts
+2026-12-22T10:38:02.636Z fixer: cve-d8f0c1223f9f running its proof test on the base commit
+2026-12-22T10:38:26.256Z fixer: cve-d8f0c1223f9f running the tests on the fix
+2026-12-22T10:38:35.155Z fixer: cve-d8f0c1223f9f is waiting for the quality gate
+2026-12-22T10:38:49.118Z fixer: cve-ac580cb6df95 attempt 1, running Tirion
+2026-12-22T10:38:49.133Z fixer: cve-ac580cb6df95 gets 3 lesson(s) from earlier attempts
+2026-12-22T10:43:50.785Z fixer: cve-ac580cb6df95 running its proof test on the base commit
+2026-12-22T10:44:12.704Z fixer: cve-ac580cb6df95 running the tests on the fix
+2026-12-22T10:44:21.045Z fixer: cve-ac580cb6df95 is waiting for the quality gate
+2026-12-22T10:44:34.160Z fixer: cve-495b28825322 attempt 1, running Tirion
+2026-12-22T10:44:34.177Z fixer: cve-495b28825322 gets 3 lesson(s) from earlier attempts
+2026-12-22T10:45:51.948Z fixer: cve-495b28825322 running its proof test on the base commit
+2026-12-22T10:46:15.984Z fixer: cve-495b28825322 running the tests on the fix
+2026-12-22T10:46:25.443Z fixer: cve-495b28825322 is waiting for the quality gate
+2026-12-22T10:46:39.326Z fixer: code-bug-0553a738b2c6 attempt 1, running Tirion
+2026-12-22T11:02:11.917Z fixer: code-bug-0553a738b2c6 running its proof test on the base commit
+2026-12-22T11:02:42.949Z fixer: code-bug-0553a738b2c6 running the tests on the fix
+2026-12-22T11:02:52.024Z fixer: code-bug-0553a738b2c6 is waiting for the quality gate
+2026-12-22T11:03:05.191Z fixer: code-bug-568025efad2a attempt 1, running Tirion
+2026-12-22T11:04:46.007Z fixer: code-bug-568025efad2a running its proof test on the base commit
+2026-12-22T11:05:12.988Z fixer: code-bug-568025efad2a running the tests on the fix
+2026-12-22T11:05:23.343Z fixer: code-bug-568025efad2a is waiting for the quality gate
+2026-12-22T11:05:33.910Z fixer: code-bug-666190788ffd attempt 1, running Tirion
+2026-12-22T11:07:25.380Z fixer: code-bug-666190788ffd failed: check failed: npx tsc --noEmit
+2026-12-22T11:07:33.921Z fixer: code-bug-7accf516a902 attempt 1, running Tirion
+2026-12-22T11:07:33.934Z fixer: code-bug-7accf516a902 gets 1 lesson(s) from earlier attempts
+2026-12-22T11:09:15.833Z fixer: code-bug-7accf516a902 failed: check failed: npx tsc --noEmit
+2026-12-22T11:09:24.346Z fixer: code-bug-b1630b803f35 attempt 1, running Tirion
+2026-12-22T11:09:24.361Z fixer: code-bug-b1630b803f35 gets 2 lesson(s) from earlier attempts
+2026-12-22T11:11:13.596Z fixer: code-bug-b1630b803f35 failed: check failed: npx tsc --noEmit
+2026-12-22T11:11:22.307Z fixer: code-bug-b32e5781250c attempt 1, running Tirion
+2026-12-22T11:11:22.323Z fixer: code-bug-b32e5781250c gets 3 lesson(s) from earlier attempts
+2026-12-22T11:12:12.349Z fixer: code-bug-b32e5781250c failed: Tirion couldn't write a test that fails before the fix
+2026-12-22T11:12:20.803Z fixer: code-bug-a6687bb65b85 attempt 1, running Tirion
+2026-12-22T11:12:20.818Z fixer: code-bug-a6687bb65b85 gets 4 lesson(s) from earlier attempts
+2026-12-22T11:15:30.756Z fixer: code-bug-a6687bb65b85 running its proof test on the base commit
+2026-12-22T11:15:55.970Z fixer: code-bug-a6687bb65b85 running the tests on the fix
+2026-12-22T11:16:06.472Z fixer: code-bug-a6687bb65b85 is waiting for the quality gate
+2026-12-22T11:16:17.658Z fixer: code-bug-d8e971fea1be attempt 1, running Tirion
+2026-12-22T11:16:17.680Z fixer: code-bug-d8e971fea1be gets 4 lesson(s) from earlier attempts
+2026-12-22T11:46:23.748Z fixer: code-bug-d8e971fea1be failed: timed out after 30 min
+2026-12-22T11:46:35.245Z fixer: code-bug-3006269b3a7b attempt 1, running Tirion
+2026-12-22T11:46:35.268Z fixer: code-bug-3006269b3a7b gets 5 lesson(s) from earlier attempts
+2026-12-22T11:50:22.195Z fixer: code-bug-3006269b3a7b running its proof test on the base commit
+2026-12-22T11:50:56.797Z fixer: code-bug-3006269b3a7b running the tests on the fix
+2026-12-22T11:51:19.377Z fixer: code-bug-3006269b3a7b is waiting for the quality gate
+2026-12-22T11:51:36.476Z fixer: code-bug-cc1549cf7aeb attempt 1, running Tirion
+2026-12-22T11:51:36.504Z fixer: code-bug-cc1549cf7aeb gets 5 lesson(s) from earlier attempts
+2026-12-22T11:58:27.178Z fixer: code-bug-cc1549cf7aeb failed: check failed: node node_modules/typescript/bin/tsc --noEmit
+2026-12-22T11:58:39.355Z fixer: cve-a2caa9c40431 attempt 1, running Tirion
+2026-12-22T11:59:52.416Z fixer: cve-a2caa9c40431 running its proof test on the base commit
+2026-12-22T12:00:23.935Z fixer: cve-a2caa9c40431 running the tests on the fix
+2026-12-22T12:00:33.251Z fixer: cve-a2caa9c40431 is waiting for the quality gate
+2026-12-22T12:00:49.822Z fixer: cve-98799b643532 attempt 1, running Tirion
+2026-12-22T12:02:08.465Z fixer: cve-98799b643532 running its proof test on the base commit
+2026-12-22T12:02:42.549Z fixer: cve-98799b643532 running the tests on the fix
+2026-12-22T12:02:53.861Z fixer: cve-98799b643532 is waiting for the quality gate
+2026-12-22T12:03:12.047Z fixer: code-bug-52745269f484 attempt 1, running Tirion
+2026-12-22T12:03:12.076Z fixer: code-bug-52745269f484 gets 5 lesson(s) from earlier attempts
+2026-12-22T12:05:11.042Z fixer: code-bug-52745269f484 running its proof test on the base commit
+2026-12-22T12:05:45.492Z fixer: code-bug-52745269f484 running the tests on the fix
+2026-12-22T12:05:58.302Z fixer: code-bug-52745269f484 is waiting for the quality gate
+2026-12-22T12:06:16.289Z fixer: code-bug-f4a80ae8390b attempt 1, running Tirion
+2026-12-22T12:06:16.311Z fixer: code-bug-f4a80ae8390b gets 5 lesson(s) from earlier attempts
+2026-12-22T12:08:40.932Z fixer: code-bug-f4a80ae8390b running its proof test on the base commit
+2026-12-22T12:09:09.991Z fixer: code-bug-f4a80ae8390b running the tests on the fix
+2026-12-22T12:09:19.260Z fixer: code-bug-f4a80ae8390b is waiting for the quality gate
+2026-12-22T12:09:38.735Z fixer: code-bug-f71bff3653fc attempt 1, running Tirion
+2026-12-22T12:09:38.759Z fixer: code-bug-f71bff3653fc gets 5 lesson(s) from earlier attempts
+2026-12-22T12:25:07.358Z fixer: code-bug-f71bff3653fc running its proof test on the base commit
+2026-12-22T12:25:35.950Z fixer: code-bug-f71bff3653fc running the tests on the fix
+2026-12-22T12:25:44.985Z fixer: code-bug-f71bff3653fc is waiting for the quality gate
+2026-12-22T12:26:02.615Z fixer: code-bug-fb679e2f2179 attempt 1, running Tirion
+2026-12-22T12:26:02.681Z fixer: code-bug-fb679e2f2179 gets 5 lesson(s) from earlier attempts
+2026-12-22T12:36:48.733Z fixer: code-bug-fb679e2f2179 running its proof test on the base commit
+2026-12-22T12:37:19.241Z fixer: code-bug-fb679e2f2179 running the tests on the fix
+2026-12-22T12:37:29.289Z fixer: code-bug-fb679e2f2179 is waiting for the quality gate
+2026-12-22T12:37:48.617Z fixer: code-bug-711a2588b4ab attempt 1, running Tirion
+2026-12-22T12:37:48.782Z fixer: code-bug-711a2588b4ab gets 5 lesson(s) from earlier attempts
+2026-12-22T12:39:35.914Z fixer: code-bug-711a2588b4ab running its proof test on the base commit
+2026-12-22T12:40:06.339Z fixer: code-bug-711a2588b4ab running the tests on the fix
+2026-12-22T12:40:16.046Z fixer: code-bug-711a2588b4ab is waiting for the quality gate
+2026-12-22T12:40:21.881Z omega: fixer handed over to gatekeeper: 23 findings waiting for the quality gate
+2026-12-22T12:40:24.130Z gatekeeper: opened PR #29, Fix 16 problems in main
+2026-12-22T12:40:24.863Z gatekeeper: PR #29 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:40:26.354Z gatekeeper: opened PR #30, Fix 3 problems in PR #5
+2026-12-22T12:40:26.857Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:40:28.400Z gatekeeper: opened PR #31, Fix 2 problems in PR #4
+2026-12-22T12:40:28.882Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:40:30.368Z gatekeeper: opened PR #32, Fix 2 problems in PR #3
+2026-12-22T12:40:30.861Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:01.649Z gatekeeper: PR #29 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:02.224Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:02.841Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:03.341Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:34.170Z gatekeeper: PR #29 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:34.693Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:35.217Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:41:35.736Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:42:10.599Z gatekeeper: PR #29 passed and was merged, with 16 fixes
+2026-12-22T12:42:11.194Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:42:11.823Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:42:12.392Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:42:43.098Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:42:43.615Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:42:44.166Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:43:15.608Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:43:16.269Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:43:16.879Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:43:47.623Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:43:48.295Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:43:48.814Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:44:19.721Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:44:20.288Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:44:20.839Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:44:51.598Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:44:52.129Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:44:52.677Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:45:23.493Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:45:24.012Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:45:24.619Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:45:55.359Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:45:55.916Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:45:56.515Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:46:27.270Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:46:27.767Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:46:28.407Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:46:59.114Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:46:59.666Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:47:00.196Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:47:31.045Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:47:31.557Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:47:32.489Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:48:03.210Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:48:03.803Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:48:04.482Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:48:35.196Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:48:35.728Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:48:36.224Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:49:06.993Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:49:07.505Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:49:08.031Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:49:38.673Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:49:39.188Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:49:39.673Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:50:10.510Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:50:11.057Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:50:11.587Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:50:42.354Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:50:42.882Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:50:43.451Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:51:14.172Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:51:14.704Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:51:15.239Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:51:45.901Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:51:46.473Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:51:46.977Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:52:18.252Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:52:19.013Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:52:19.777Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:52:50.671Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:52:51.183Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:52:51.706Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:53:22.482Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:53:23.015Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:53:23.602Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:53:54.365Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:53:54.855Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:53:55.403Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:54:26.136Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:54:26.593Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:54:27.227Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:54:57.984Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:54:58.487Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:54:59.024Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:55:29.797Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:55:30.291Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:55:30.902Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:56:01.755Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:56:02.319Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:56:02.849Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:56:34.038Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:56:34.685Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:56:35.156Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:57:06.057Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:57:06.573Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:57:07.183Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:57:38.077Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:57:38.584Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:57:39.084Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:58:09.781Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:58:10.330Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:58:10.908Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:58:41.659Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:58:42.174Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:58:42.691Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:59:13.485Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:59:14.067Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:59:14.560Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:59:45.388Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:59:45.934Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T12:59:46.474Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:00:17.521Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:00:18.210Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:00:18.864Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:00:50.011Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:00:50.570Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:00:51.167Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:01:22.070Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:01:22.584Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:01:23.103Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:01:53.879Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:01:54.397Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:01:54.917Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:02:25.754Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:02:26.328Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:02:26.867Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:02:57.674Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:02:58.266Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:02:58.752Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:03:29.476Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:03:30.131Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:03:30.691Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:04:01.577Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:04:02.170Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:04:02.737Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:04:33.576Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:04:34.111Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:04:34.718Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:05:05.528Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:05:06.103Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:05:06.768Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:05:37.621Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:05:38.132Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:05:38.728Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:06:09.617Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:06:10.183Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:06:10.724Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:06:41.478Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:06:41.970Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:06:42.506Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:07:13.352Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:07:13.860Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:07:14.539Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:07:45.408Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:07:45.991Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:07:47.800Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:08:18.670Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:08:19.219Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:08:19.889Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:08:50.583Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:08:51.147Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:08:51.669Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:09:22.451Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:09:22.989Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:09:23.724Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:09:54.463Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:09:55.005Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:09:55.511Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:10:27.880Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:10:28.398Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:10:29.085Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:10:59.820Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:11:00.513Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:11:01.086Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:11:31.857Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:11:32.369Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:11:32.940Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:12:03.886Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:12:04.415Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:12:04.956Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:12:35.688Z gatekeeper: PR #30 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:12:36.283Z gatekeeper: PR #31 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:12:36.902Z gatekeeper: PR #32 waiting, SonarQube Cloud hasn't analysed the PR yet
+2026-12-22T13:12:36.932Z gatekeeper: nightshift/pr-5-20261222T115827Z needs a human: SonarQube Cloud didn't analyse PR #30. Its Free plan only covers pull requests into the main branch. Review and merge it yourself
+2026-12-22T13:12:36.951Z gatekeeper: nightshift/pr-4-20261222T120604Z needs a human: SonarQube Cloud didn't analyse PR #31. Its Free plan only covers pull requests into the main branch. Review and merge it yourself
+2026-12-22T13:12:36.972Z gatekeeper: nightshift/pr-3-20261222T122550Z needs a human: SonarQube Cloud didn't analyse PR #32. Its Free plan only covers pull requests into the main branch. Review and merge it yourself
+2026-12-22T13:12:37.695Z summary: see C:\Users\srika\Desktop\nightshift\runs\night-20261222T075202Z\summary.md
+2026-12-22T13:12:37.695Z omega: report at C:\Users\srika\Desktop\nightshift\omega-reports\2026-12-22_07-52-02_UTC\report.md

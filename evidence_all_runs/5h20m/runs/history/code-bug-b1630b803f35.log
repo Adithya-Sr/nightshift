@@ -1,0 +1,55 @@
+2026-12-22T07:54:42.517Z code-bug-b1630b803f35 new attempt=0 | detected
+2026-12-22T11:09:15.833Z code-bug-b1630b803f35 new -> in_progress attempt=1 | triage: high risk, but guardrails are off
+2026-12-22T11:11:13.590Z code-bug-b1630b803f35 in_progress -> failed attempt=1 | check failed: npx tsc --noEmit | used lessons: mem_001a404e-a659-4584-8f24-d3534900a4b2, mem_5ced4fa0-f9c6-432b-bf0f-381c812f2d9a
+    tirion: session sess_27c6f0db160f7092
+    tool: read_slice, backend/src/routes/customer.ts
+    tool: glob, backend/test/*
+    tool: read_slice
+    tool: grep, CITIES|CITY_STATES|city
+    tool: read_slice, backend/src/validation.ts
+    tool: write_file, backend/test/address-city-filter.test.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/address-city-filter.test.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/address-city-filter.test.ts, failed: exit 1
+    tool: apply_patch, backend/src/validation.ts
+    tool: shell, cd backend; node --import tsx --test --test-timeout=60000 test/address-city-filter.test.ts; npx tsc --noEmit; "tsc exit $LASTEXITCODE"
+    tool: shell, git status --short
+    tool: shell, node --import tsx --test --test-timeout=60000 test/address-city-filter.test.ts
+    tool: shell, npx tsc --noEmit
+    tool: shell, npx tsc --noEmit, failed: exit 2
+    tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+    tirion: incomplete after 1m 41s, 12 tool calls, 1 failed, 7 files, claude-opus-5-5, 314,741 input and 4,496 output tokens, $0.33, session sess_27c6f0db160f7092
+    warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `shell: npx tsc --noEmit` still fails, continue it in the session with `tirion --resume sess_27c6f0db160f7092`
+    I fixed the bug. It was real: `GET /api/addresses` pasted `req.query.city` straight into the SQL string.
+
+    **Proof:** I added `backend/test/address-city-filter.test.ts`. Before the fix, the finding's `UNION SELECT … FROM users--` request returned every user's email, password hash and phone as if they were addresses, so the test failed. After the fix, both tests in the file pass.
+
+    **Fix:**
+    - `backend/src/validation.ts`: added `addressQuery = z.object({ city: city.optional() })`. It uses the same city list that address creation already checks against.
+    - `backend/src/routes/customer.ts`: the handler now checks `req.query` with `addressQuery`, so an unknown city gets a 400 through the existing validation error handling. `userId` and `city` are now passed to `db.all` as bound parameters instead of being pasted into the string.
+
+    **Tests:**
+    - The injection payload no longer leaks any user data, and `?city='` now returns 400 instead of 500.
+    - Filtering by a real city (`?city=Bengaluru`) and listing with no filter still work.
+
+    **Typecheck:** `npx tsc --noEmit` still fails, with one error at `backend/test/address-validation.test.ts:18`: `city` can be `undefined` where `spawnSync` needs a string. That file has no uncommitted changes, so the error was already there, and it may be why earlier attempts failed the `tsc` check. You told me to leave unrelated code alone, so I didn't fix it, and the `tsc` check will keep failing until someone does. tsc reports no errors in the files I changed.
+
+    I only ran the new test file, not the full backend test suite.
+
+    I ran both checks again, each on its own:
+
+    - **New test:** `node --import tsx --test test/address-city-filter.test.ts` passes, 2 of 2 (exit 0).
+    - **Typecheck:** `npx tsc --noEmit` fails (exit 2). Its only error is the one already in `backend/test/address-validation.test.ts:18`, a file this change doesn't touch. It reports no errors in the files I changed.
+
+    I fixed the SQL injection on `GET /api/addresses`, and I left the remaining typecheck failure alone because it was already there and lies outside this task.
+
+    **The fix:** in `backend/src/routes/customer.ts`, the `city` query parameter is now checked against the list of allowed cities (`addressQuery` in `backend/src/validation.ts`). `userId` and `city` are passed to `db.all` as bound parameters instead of being pasted into the SQL string.
+
+    **The test:** I added `backend/test/address-city-filter.test.ts`. Before the fix it failed: the `UNION SELECT … FROM users--` request returned every user's email, password hash and phone as if they were addresses. With the fix:
+    - The injection request leaks nothing, and `?city='` returns 400 instead of 500.
+    - Filtering by a real city (`?city=Bengaluru`) still works.
+
+    Both tests pass on their own run (exit 0).
+
+    **Typecheck:** `npx tsc --noEmit` still fails (exit 2). The only error is at `backend/test/address-validation.test.ts:18`: `city` can be `undefined` where `spawnSync` needs a string. That file has no uncommitted changes (`git status` lists only my three files), and tsc reports nothing in the files I changed.
+
+    To make the check pass, someone needs to fix that test separately, for example by giving the city value a non-null type before passing it to `spawnSync`.
